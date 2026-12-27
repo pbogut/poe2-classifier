@@ -30,7 +30,19 @@ pub struct Stat {
     pub rolls: Vec<Roll>,
 }
 
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([+-]?\d+(?:\.\d+)?)(?:\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\))?").unwrap()
+});
+
 impl Stat {
+    pub(crate) fn template(text: &str) -> std::borrow::Cow<'_, str> {
+        NUMBER.replace_all(text, "#")
+    }
+
+    pub(crate) fn has_range(text: &str) -> bool {
+        NUMBER.captures_iter(text).any(|c| c.get(2).is_some())
+    }
+
     pub(crate) fn valid_disposal_rolls(&self) -> bool {
         self.template == "# Life Regeneration per second"
             || self.rolls.iter().all(|r| r.value.fract() == 0.)
@@ -47,10 +59,6 @@ impl Stat {
     }
 
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"([+-]?\d+(?:\.\d+)?)(?:\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\))?")
-                .unwrap()
-        });
         let mut rolls = Vec::new();
         for captures in NUMBER.captures_iter(text) {
             let value: f64 = captures[1].parse().ok()?;
@@ -75,7 +83,7 @@ impl Stat {
             rolls.push(Roll { value, range });
         }
         Some(Self {
-            template: NUMBER.replace_all(text, "#").into_owned(),
+            template: Self::template(text).into_owned(),
             rolls,
         })
     }

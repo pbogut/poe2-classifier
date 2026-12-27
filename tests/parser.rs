@@ -142,8 +142,43 @@ fn diagnostics_distinguish_missing_fields_and_bad_modifiers() {
 }
 
 #[test]
+fn orphaned_stats_after_blank_lines_stay_with_the_item() {
+    let spear = include_str!("fixtures/copied.txt")
+        .split("\n\n")
+        .nth(2)
+        .unwrap();
+    let before_suffix = spear
+        .split("{ Suffix Modifier \"of Glory\"")
+        .next()
+        .unwrap()
+        .replace("Item Level: 67", "Item Level: 80");
+    // Four complete weak affixes alone cannot tell us a suffix is missing.
+    assert_eq!(
+        poe2_classifier::classify(&before_suffix)[0].action,
+        poe2_classifier::Action::Disenchant
+    );
+    for stat in [
+        "Gain 80(69-84) Life per enemy killed",
+        "Gain 80 Life per enemy killed",
+        "Unexpected effect 12(10-15)",
+        "Unexpected effect 16(10-15)",
+    ] {
+        let text = format!("{before_suffix}\n{stat}\n\nIs this worth 2 ex?");
+        assert_eq!(
+            poe2_classifier::classify(&text)[0].action,
+            poe2_classifier::Action::Review,
+            "{stat}"
+        );
+    }
+}
+
+#[test]
 fn blank_lines_and_surrounding_text() {
     let bow = REAL.split("\n\n").next().unwrap();
+    assert_eq!(
+        poe2_classifier::classify(&format!("{bow}\n\nIs this worth ２ ex?"))[0].action,
+        poe2_classifier::Action::Vendor
+    );
     let text = format!(
         "intro\n{}\n\nIs this worth 2 ex?\nNote: I paid 2 ex.",
         bow.replace("--------", "\n--------\n")

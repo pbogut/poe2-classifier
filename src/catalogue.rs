@@ -374,6 +374,22 @@ fn source_stat(line: &str) -> Option<Stat> {
     Stat::parse(&RANGE.replace_all(&text, "${1}($1-$2)"))
 }
 
+// A copied stat can survive even if the line with its affix name is missing.
+// Only consulted for possible trailing prose, never for eligibility.
+pub(crate) fn looks_like_stat(line: &str) -> bool {
+    static TEMPLATES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+        Catalogue::bundled()
+            .modifiers
+            .values()
+            .filter_map(|m| m.text.as_deref())
+            .flat_map(str::lines)
+            .filter_map(source_stat)
+            .map(|s| s.template)
+            .collect()
+    });
+    Stat::has_range(line) || TEMPLATES.contains(Stat::template(line).as_ref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -276,10 +276,16 @@ pub(crate) fn special_state(text: &str) -> bool {
 fn parse_one(lines: &[&str], offset: usize) -> Item {
     let class = lines[0].trim_start_matches("Item Class:").trim();
     // Only trim a separate prose paragraph after the last item-like line.
+    let first_gap = lines
+        .iter()
+        .position(|s| s.is_empty())
+        .unwrap_or(lines.len());
     let last = lines
         .iter()
-        .rposition(|s| {
-            separator(s)
+        .enumerate()
+        .rposition(|(i, s)| {
+            i < first_gap
+                || separator(s)
                 || s.starts_with('{')
                 || s.starts_with(['+', '-'])
                 || s.starts_with(|c: char| c.is_ascii_digit())
@@ -288,6 +294,7 @@ fn parse_one(lines: &[&str], offset: usize) -> Item {
                 || s.contains('%')
                 || (s.contains(':') && !s.starts_with("Note:"))
                 || special_state(s)
+                || (!s.is_empty() && crate::catalogue::looks_like_stat(s))
         })
         .unwrap_or(0);
     let lines: Vec<_> = lines

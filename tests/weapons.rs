@@ -66,6 +66,29 @@ Gain 8(7-9) Life per enemy killed";
 }
 
 #[test]
+fn shared_implicits_do_not_bypass_crafting_base_protection() {
+    for (class, name, properties, implicit) in [
+        (
+            "Bows",
+            "Warbow",
+            "Physical Damage: 46-77\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.10",
+            "+20% to Maximum Quality\n50% reduced Projectile Range",
+        ),
+        (
+            "Daggers",
+            "Storm Dagger",
+            "Physical Damage: 10-60\nLightning Damage: 4-25 (lightning)\nCritical Hit Chance: 15.00%\nAttacks per Second: 1.70",
+            "Impales inflicted with this Weapon are Electrified",
+        ),
+    ] {
+        let text = format!(
+            "Item Class: {class}\nRarity: Magic\n{name} of Victory\n--------\n{properties}\nItem Level: 83\n--------\n{{ Implicit Modifier }}\n{implicit}\n--------\n{{ Suffix Modifier \"of Victory\" (Tier: 7) }}\nGain 8(7-9) Life per enemy killed"
+        );
+        assert_eq!(classify(&text)[0].rule, "general.crafting_base");
+    }
+}
+
+#[test]
 fn copied_attacks_require_every_displayed_component() {
     let dagger = COPIED.split("\n\n").next().unwrap();
     let spear = COPIED.split("\n\n").nth(2).unwrap();
