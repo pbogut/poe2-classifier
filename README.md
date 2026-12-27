@@ -1,0 +1,118 @@
+# poe2-classifier
+
+Screen copied English Path of Exile 2 item descriptions locally. Each item gets one recommendation and a reason. `REVIEW` means keep it for a closer look. The tool has no clipboard, desktop, queue or game integration. It never acts on an item.
+
+## Use
+
+```sh
+poe2-classifier < tests/fixtures/real.txt
+poe2-classifier --json < items.txt
+poe2-classifier --text "$ITEM"
+poe2-classifier --profile examples/profile.toml --json < items.txt
+```
+
+You can also run `poe2-classifier`, paste text and press Ctrl+D on a new line. For scripts, pipe the text to stdin so it stays out of process arguments. Use English advanced modifier descriptions with affix names, tiers and rolls. Each `Item Class:` line starts a new item. Blank lines between items are optional.
+
+```text
+VENDOR · Crackling Greatbow of Acclaim · 92.95 raw DPS, weak damage rolls, 0 open prefixes [weapon.low_dps]
+REVIEW · Temple Tablet · Protected tablet [protected.tablet]
+```
+
+`--json` writes a single array to stdout in input order. Repeated items get repeated results. Input without item headers produces `[]` or empty text. With one item the response looks like this:
+
+```json
+[
+  {
+    "name": "Crackling Greatbow of Acclaim",
+    "base": "Greatbow",
+    "action": "VENDOR",
+    "rule": "weapon.low_dps",
+    "reasons": ["92.95 raw DPS, weak damage rolls, 0 open prefixes"],
+    "stats": {
+      "dps": 92.95,
+      "prefixes": 1,
+      "suffixes": 1,
+      "open_prefixes": 0,
+      "open_suffixes": 0
+    }
+  }
+]
+```
+
+Branch on `action` and `rule`. Reason wording can change. `base`, DPS and available affix counts can be `null`. Counts describe the blocks parsed, even if a later check fails. Malformed items with a header get `REVIEW`. Command errors such as an unreadable profile return a nonzero exit code. Diagnostics go to stderr. A caller should keep the original input on error, missing results or `REVIEW`.
+
+## What gets filtered
+
+These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.
+
+For boots, the default review rules cover:
+
+- At least 30% movement speed.
+- At least 25% movement speed with 80 life or 40% combined elemental resistance.
+- At least 120 life and 50% combined elemental resistance.
+- At least 75% combined elemental resistance and a free prefix for missing movement speed.
+
+All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+
+Disposal requires an ordinary item at level **65 through 70**, with both magic affixes or at least four rare affixes. Only the bases listed in [`low_value`](src/rules.rs) qualify:
+
+- Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix.
+- Selected boots, helmets, gloves and body armour with low rolls and no movement speed.
+- Selected rings and attribute amulets with low rolls.
+
+Every explicit stat must match the narrow list in `weak`. Other than the Greatbow speed exception, T1 to T3 affixes prevent disposal. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
+
+Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, caster weapons, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume. A cleanly omitted block can be indistinguishable from an item that never had it. Use complete copies and check recommendations before irreversible actions.
+
+## Profiles and thresholds
+
+Without `--profile`, only general rules apply. Keep as many TOML files as you like and select one per invocation. Each `[[review]]` entry can only add a review reason. Every minimum in one entry must match. Multiple entries provide alternatives. One safety exception applies: if an entry asks for `evasion` and that slot lacks a displayed evasion rating, the classifier returns `REVIEW` even when another minimum fails.
+
+```toml
+[[review]]
+slot = "ring"
+minimum = { life = 1, fire_resistance = 1, lightning_resistance = 17 }
+```
+
+See [the example profile](examples/profile.toml). Slots are `bow`, `crossbow`, `mace`, `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet` and `belt`. Minimums accept positive numbers:
+
+- `life`, `mana`, `strength`, `dexterity`, `intelligence`
+- `fire_resistance`, `cold_resistance`, `lightning_resistance`, `elemental_resistance`, `chaos_resistance`
+- `movement_speed`, `evasion` for displayed rating, `evasion_percent` for the percentage bonus
+- `attack_speed`, `physical_percent`, `spell_damage`, `more_spell_damage`, `cast_speed`, `dps` for attack weapons only
+
+Use percentage points, e.g. `25` for 25%. A profile can flag gear for comparison. It cannot calculate a build's actual damage or resistance after a swap.
+
+To tune the shared rules, copy [config/rules.toml](config/rules.toml), change a value such as `max_attack_dps = 90`, then run:
+
+```sh
+poe2-classifier --rules my-rules.toml < tests/fixtures/real.txt
+```
+
+That change sends the 92.95 DPS Greatbow to review. Supply a complete rules file. `magic` and `rare` accept `VENDOR` or `DISENCHANT`. Set `prefer_salvage = false` to skip salvage. The compiled defaults remain unchanged.
+
+## Data updates
+
+```sh
+poe2-classifier --data-version
+poe2-classifier --update
+```
+
+The binary includes a format 2 snapshot of [RePoE base items](https://repoe-fork.github.io/poe2/base_items.json) and [modifiers](https://repoe-fork.github.io/poe2/mods.json) dated 24 December 2026. See [source notice](data/NOTICE.txt). Only `--update` uses the network. It takes no classification options. It downloads both files over HTTPS, checks the schema, counts and reference entries, then replaces one file containing the data and version information. Failed downloads and validation errors leave the old file in place.
+
+The local file is `$XDG_DATA_HOME/poe2-classifier/catalogue.json`, defaulting to `~/.local/share/poe2-classifier/catalogue.json`. A missing file uses the embedded copy. An invalid file also produces a warning. Classification never writes to the cache. New or changed definitions must still agree with the bundled data before disposal. New game content can require a reviewed snapshot and rules change.
+
+## Build and test
+
+Use a current stable Rust toolchain, a C compiler and CMake for the TLS dependency. On Linux:
+
+```sh
+cargo build --release --locked
+install -Dm755 target/release/poe2-classifier ~/.bin/poe2-classifier
+cargo test --locked
+cargo test --locked --test sample -- --nocapture
+```
+
+To refresh the embedded file for a release, run `--update` with `XDG_DATA_HOME` set to an empty temporary directory. Inspect `--data-version` using the same directory. Review data changes, copy its `poe2-classifier/catalogue.json` to `data/catalogue.json`, rebuild and rerun the tests. Check new labels manually before widening any disposal rule.
+
+The [labelled sample](tests/sample.rs) uses two real inputs and seven synthetic cases. The default rules filtered one real item and three synthetic items. Five went to review. The example profile protected one additional ring. Neither run disposed of an item labelled for review. This small regression sample cannot establish accuracy on live drops.
