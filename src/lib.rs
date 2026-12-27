@@ -1,6 +1,8 @@
+mod catalogue;
 mod modifier;
 mod parser;
 
+pub use catalogue::Catalogue;
 pub use modifier::{Kind, Modifier, Roll, Stat};
 pub use parser::{Item, parse};
 use serde::Serialize;
@@ -43,11 +45,28 @@ pub struct Stats {
 }
 
 pub fn classify(input: &str) -> Vec<Classification> {
+    classify_with(input, Catalogue::bundled())
+}
+
+pub fn classify_with(input: &str, catalogue: &Catalogue) -> Vec<Classification> {
     parse(input)
         .into_iter()
         .map(|item| {
             let (rule, reason) = match item.issue {
+                _ if matches!(item.class.as_str(), "Tablet" | "Tablets") => {
+                    ("protected.tablet", "Protected tablet")
+                }
                 Some(issue) => ("protected.incomplete", issue),
+                None if catalogue.base(&item).is_none() => {
+                    ("protected.base", "Unknown or ambiguous base")
+                }
+                None if item
+                    .modifiers
+                    .iter()
+                    .any(|m| !catalogue.known_affix(&m.name, m.kind)) =>
+                {
+                    ("protected.modifier", "Unrecognised affix")
+                }
                 None => ("review.unmatched", "No confident disposal rule matched"),
             };
             Classification {

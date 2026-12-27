@@ -11,10 +11,28 @@ struct Cli {
     /// Emit one JSON array, including for a single item.
     #[arg(long)]
     json: bool,
+    /// Fetch, validate and atomically install RePoE data.
+    #[arg(long, exclusive = true)]
+    update: bool,
+    /// Show active source versions and catalogue counts.
+    #[arg(long, exclusive = true)]
+    data_version: bool,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    if cli.update {
+        return update::run();
+    }
+    let data = update::load(update::path().as_deref());
+    if cli.data_version {
+        let source = match data {
+            std::borrow::Cow::Owned(_) => "local",
+            std::borrow::Cow::Borrowed(_) => "embedded",
+        };
+        update::version(&data, source);
+        return Ok(());
+    }
     let input = match cli.text {
         Some(text) => text,
         None => {
@@ -23,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             text
         }
     };
-    let results = poe2_classifier::classify(&input);
+    let results = poe2_classifier::classify_with(&input, &data);
     let mut out = io::stdout().lock();
     if cli.json {
         serde_json::to_writer(&mut out, &results)?;
@@ -42,3 +60,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+mod update;
