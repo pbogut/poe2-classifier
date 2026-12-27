@@ -370,3 +370,23 @@ fn contradictory_properties_and_trailing_special_states_prevent_disposal() {
         assert_eq!(one(&input).action, Action::Review, "{property}");
     }
 }
+
+#[test]
+fn exceptional_critical_chance_and_invalid_requirements_are_protected() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    for (field, invalid) in [
+        ("6.50%", "100%"),
+        ("6.50%", "10.01%"),
+        ("6.50%", "0%"),
+        ("6.50%", "NaN%"),
+        ("Level 58", "Level 9999"),
+        ("Level 58", "Level 0"),
+        ("66 Str", "9999 Str"),
+        ("66 Str", "66 Dex"),
+        ("66 Dex", "Level 67"),
+    ] {
+        let result = one(&bow.replace(field, invalid));
+        assert_eq!(result.action, Action::Review, "{invalid}");
+        assert_eq!(result.rule, "protected.incomplete");
+    }
+}

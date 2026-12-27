@@ -78,7 +78,9 @@ impl Item {
             }
             "Critical Hit Chance" => {
                 let n = value.strip_suffix('%')?.parse::<f64>().ok()?;
-                if !(0.0..=100.0).contains(&n) {
+                // Only ordinary low-roll attack weapons qualify for disposal.
+                // Treat exceptional displayed critical chance as out of scope.
+                if !(n > 0.0 && n <= 10.0) {
                     return None;
                 }
                 self.critical_chance = Some(n);
@@ -144,12 +146,18 @@ fn separator(line: &str) -> bool {
 }
 
 fn valid_requirements(value: &str) -> bool {
+    let mut keys = HashSet::new();
     value.split(", ").all(|entry| {
         let Some((left, right)) = entry.split_once(' ') else {
             return false;
         };
-        (left == "Level" && right.parse::<u16>().is_ok())
-            || (matches!(right, "Str" | "Dex" | "Int") && left.parse::<u16>().is_ok())
+        if left == "Level" {
+            keys.insert(left) && matches!(right.parse::<u16>(), Ok(1..=100))
+        } else {
+            matches!(right, "Str" | "Dex" | "Int")
+                && keys.insert(right)
+                && matches!(left.parse::<u16>(), Ok(1..=999))
+        }
     })
 }
 

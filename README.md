@@ -56,7 +56,7 @@ All-elemental resistance contributes to fire, cold and lightning. Chaos stays se
 
 Disposal requires an ordinary item at level **65 through 70**, with both magic affixes or at least four rare affixes. Only the bases listed in [`low_value`](src/rules.rs) qualify:
 
-- Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix.
+- Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix. Displayed critical chance above 10% goes to review. The parser bounds requirements to levels 1 through 100 and attributes 1 through 999. It does not verify each requirement against the base.
 - Selected boots, helmets, gloves and body armour with low rolls and no movement speed. Displayed defences must agree with the base, simple local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
 - Selected rings and attribute amulets with low rolls.
 
