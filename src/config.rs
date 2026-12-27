@@ -48,6 +48,7 @@ pub(crate) struct Disposal {
     pub prefer_salvage: bool,
     #[serde(default)]
     pub allow_moderate_secondary: bool,
+    pub max_charm_duration_percent: Option<u16>,
     pub max_attack_dps: u16,
     pub max_life: u16,
     pub max_elemental_resistance: u16,
@@ -120,6 +121,7 @@ pub(crate) enum Metric {
     MoreSpellDamage,
     CastSpeed,
     PhysicalPercent,
+    CharmDurationPercent,
 }
 
 impl Profile {
@@ -130,10 +132,12 @@ impl Profile {
                 r.minimum.is_empty()
                     || r.minimum.values().any(|v| !v.is_finite() || *v <= 0.0)
                     || (r.minimum.contains_key(&Metric::Dps) && !r.slot.attack_weapon())
+                    || (r.minimum.contains_key(&Metric::CharmDurationPercent)
+                        && r.slot != Slot::Charm)
             })
         {
             return Err(
-                "expected review entries with positive minimums and DPS only for attack weapons"
+                "expected positive review minimums, dps only for attack weapons and charm_duration_percent only for charms"
                     .into(),
             );
         }

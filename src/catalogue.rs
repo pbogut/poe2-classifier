@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const BUNDLED: &[u8] = include_bytes!("../data/catalogue.json");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -22,6 +22,8 @@ pub struct Base {
     pub drop_level: u16,
     pub tags: Vec<String>,
     pub implicits: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
     pub properties: Properties,
 }
 
@@ -33,6 +35,14 @@ pub struct Properties {
     pub physical_damage_max: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attack_time: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub critical_strike_chance: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charges_max: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charges_per_use: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evasion: Option<Defence>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,6 +59,10 @@ pub struct Defence {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Definition {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    flask: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lightning_conversion: Option<u32>,
     pub name: String,
     pub generation_type: String,
     pub required_level: u16,
@@ -68,6 +82,7 @@ struct RawBase {
     domain: String,
     name: String,
     release_state: String,
+    skills_granted: Option<Vec<String>>,
     #[serde(flatten)]
     base: Base,
 }
@@ -75,8 +90,16 @@ struct RawBase {
 #[derive(Deserialize)]
 struct RawMod {
     domain: String,
+    stats: Vec<RawStat>,
     #[serde(flatten)]
     definition: Definition,
+}
+
+#[derive(Deserialize)]
+struct RawStat {
+    id: String,
+    min: i64,
+    max: i64,
 }
 
 impl Catalogue {
@@ -106,9 +129,17 @@ impl Catalogue {
             modifiers: BTreeMap::new(),
         };
         let raw: BTreeMap<String, RawBase> = serde_json::from_slice(bases)?;
-        for row in raw.into_values() {
-            if row.domain == "item" && row.release_state == "released" && !row.name.is_empty() {
-                data.bases.entry(row.name).or_default().push(row.base);
+        for row in raw.values() {
+            let charm = row.domain == "flask" && row.base.item_class == "UtilityFlask";
+            if (row.domain == "item" || charm)
+                && row.release_state == "released"
+                && !row.name.is_empty()
+            {
+                let mut base = row.base.clone();
+                if let Some([skill]) = row.skills_granted.as_deref() {
+                    base.skill = raw.get(skill).map(|gem| gem.name.clone());
+                }
+                data.bases.entry(row.name.clone()).or_default().push(base);
             }
         }
         let raw: BTreeMap<String, RawMod> = serde_json::from_slice(mods)?;
@@ -119,11 +150,20 @@ impl Catalogue {
             .flat_map(|b| &b.implicits)
             .collect();
         for (id, row) in raw {
-            let def = row.definition;
+            let mut def = row.definition;
+            def.flask = row.domain == "flask";
             if implicit_ids.contains(&id)
-                || (row.domain == "item"
+                || ((row.domain == "item" || def.flask)
                     && matches!(def.generation_type.as_str(), "prefix" | "suffix"))
             {
+                def.lightning_conversion = row
+                    .stats
+                    .iter()
+                    .find(|s| {
+                        s.id == "local_weapon_implicit_hidden_%_base_damage_is_lightning"
+                            && s.min == s.max
+                    })
+                    .and_then(|s| u32::try_from(s.min).ok());
                 data.modifiers.insert(id, def);
             }
         }
@@ -151,6 +191,8 @@ impl Catalogue {
             ("Greatbow", "Bow"),
             ("Leatherplate Boots", "Boots"),
             ("Ruby Ring", "Ring"),
+            ("Staunching Charm", "UtilityFlask"),
+            ("Searing Wand", "Wand"),
         ] {
             if !matches!(self.bases.get(name).map(Vec::as_slice), Some([base]) if base.item_class == class)
             {
@@ -170,6 +212,16 @@ impl Catalogue {
             }
         }
         let bow = &self.bases["Greatbow"][0].properties;
+        if self.bases["Staunching Charm"][0].properties.charges_max != Some(40)
+            || self.bases["Searing Wand"][0].skill.as_deref() != Some("Burning Effigy")
+            || !self
+                .modifiers
+                .get("FlaskChargesUsed1")
+                .is_some_and(|m| m.flask)
+            || bow.critical_strike_chance.is_none()
+        {
+            return Err("invalid reference charm or weapon data");
+        }
         if self.bases["Leatherplate Boots"][0]
             .properties
             .evasion
@@ -196,6 +248,8 @@ impl Catalogue {
             "Body Armour" => "Body Armours".to_owned(),
             "Warstaff" => "Quarterstaves".to_owned(),
             "Staff" => "Staves".to_owned(),
+            "UtilityFlask" => "Charms".to_owned(),
+            "TrapTool" => "Traps".to_owned(),
             class => format!("{class}s"),
         };
         (item.class == class || item.class == base.item_class).then_some(base)
@@ -254,6 +308,9 @@ impl Catalogue {
 
 impl Definition {
     fn eligible(&self, base: &Base) -> bool {
+        if self.flask != (base.item_class == "UtilityFlask") {
+            return false;
+        }
         self.spawn_weights
             .iter()
             .find(|w| base.tags.contains(&w.tag))

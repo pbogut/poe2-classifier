@@ -64,6 +64,7 @@ Disposal requires an ordinary item at level **65 through 70**. A single verified
 - Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix. Displayed critical chance above 10% goes to review. The parser bounds requirements to levels 1 through 100 and attributes 1 through 999. It does not verify each requirement against the base.
 - Ordinary boots, helmets, gloves and body armour with one or two defences, no implicit and no movement speed. Every displayed defence must agree with the base, local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
 - The rings and amulets listed in [`low_value`](src/rules.rs), including weak flat attack damage rolls up to 15.
+- Magic immunity charms for bleeding, freeze, shock, ignite, poison or stun. The trigger, displayed duration and charges must agree with the base and rolls. The classifier protects extra uses, T1 duration, strong suffixes and unsupported effects. Duration above 25% needs a T5 or weaker suffix and just one use per refill to qualify for disposal.
 
 The [rules](src/rules.rs) check every explicit stat. Normally each affix must be T4 or weaker and pass the roll limits. With `allow_moderate_secondary`, one rare affix may instead be a moderate attribute, accuracy, stun threshold, regeneration or recharge roll, or a T2 or weaker on-kill or reduced ailment duration roll within its cap. Two such exceptions force review. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
@@ -79,12 +80,13 @@ slot = "ring"
 minimum = { life = 1, fire_resistance = 1, lightning_resistance = 17 }
 ```
 
-See [the example profile](examples/profile.toml). Slots are `bow`, `crossbow`, `mace`, `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet` and `belt`. Minimums accept positive numbers:
+See [the example profile](examples/profile.toml). Slots are `bow`, `crossbow`, `mace`, `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet`, `belt` and `charm`. Minimums accept positive numbers:
 
 - `life`, `mana`, `strength`, `dexterity`, `intelligence`
 - `fire_resistance`, `cold_resistance`, `lightning_resistance`, `elemental_resistance`, `chaos_resistance`
 - `movement_speed`, `evasion` for displayed rating, `evasion_percent` for the percentage bonus
 - `attack_speed`, `physical_percent`, `spell_damage`, `more_spell_damage`, `cast_speed`, `dps` for attack weapons only
+- `charm_duration_percent` for the duration bonus on charms. The shared `max_charm_duration_percent` defaults to 35. Omitting it from a custom rules file keeps all charms for review.
 
 Use percentage points, e.g. `25` for 25%. A profile can flag gear for comparison. It cannot calculate a build's actual damage or resistance after a swap.
 
@@ -103,7 +105,7 @@ poe2-classifier --data-version
 poe2-classifier --update
 ```
 
-The binary includes a format 3 snapshot of [RePoE base items](https://repoe-fork.github.io/poe2/base_items.json) and [modifiers](https://repoe-fork.github.io/poe2/mods.json) dated 24 December 2026. See [source notice](data/NOTICE.txt). Only `--update` uses the network. It takes no classification options. It downloads both files over HTTPS, checks the schema, counts and reference entries, then replaces one file containing the data and version information. Failed downloads and validation errors leave the old file in place.
+The binary includes a format 4 snapshot of [RePoE base items](https://repoe-fork.github.io/poe2/base_items.json) and [modifiers](https://repoe-fork.github.io/poe2/mods.json) dated 24 December 2026. This format adds charm data, weapon critical chances, lightning conversion and granted skill names. Older local formats fall back to embedded data. See [source notice](data/NOTICE.txt). Only `--update` uses the network. It takes no classification options. It downloads both files over HTTPS, checks the schema, counts and reference entries, then replaces one file containing the data and version information. Failed downloads and validation errors leave the old file in place.
 
 The local file is `$XDG_DATA_HOME/poe2-classifier/catalogue.json`, defaulting to `~/.local/share/poe2-classifier/catalogue.json`. A missing file uses the embedded copy. An invalid file also produces a warning. Classification never writes to the cache. New or changed definitions must still agree with the bundled data before disposal. New game content can require a reviewed snapshot and rules change.
 

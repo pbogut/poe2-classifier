@@ -17,6 +17,7 @@ pub struct Item {
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
     pub issue: Option<String>,
+    pub(crate) charm: crate::charm::Display,
 }
 
 #[derive(Clone, Copy)]
@@ -179,6 +180,11 @@ impl Item {
                 } else {
                     continue;
                 }
+            } else if self.class == "Charms" {
+                if self.charm.read(text).is_some() {
+                    continue;
+                }
+                "Invalid or unsupported charm property"
             } else {
                 "Unrecognised item line"
             };

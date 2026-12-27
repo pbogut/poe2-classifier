@@ -98,6 +98,109 @@ fn low_rolls_and_salvage_precedence() {
 }
 
 #[test]
+fn charms_require_verified_trigger_rolls_and_charge_cost() {
+    let charm = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let result = one(charm);
+    assert_eq!(result.action, Action::Vendor, "{result:?}");
+    assert_eq!(result.rule, "charm.weak");
+    for (from, to) in [
+        ("3.90", "4.00"),
+        ("25 (augmented)", "20 (augmented)"),
+        ("of 40", "of 60"),
+        ("has 0", "has 50"),
+        ("Currently has 0 Charges", ""),
+        ("start Bleeding", "start Burning"),
+        ("Immunity to Bleeding", "Immunity to Stun"),
+        ("15(17-15)", "14(17-15)"),
+        ("15(17-15)", "15.5(17-15)"),
+        ("Item Level:", "Corrupted\nItem Level:"),
+        ("Tier: 6", "Tier: 1"),
+        ("Magic", "Unique"),
+    ] {
+        assert_eq!(one(&charm.replace(from, to)).action, Action::Review, "{to}");
+    }
+    let better = charm
+        .replace("of the Apprentice", "of the Brewer")
+        .replace("Tier: 6", "Tier: 2")
+        .replace("15(17-15)", "28(29-27)")
+        .replace("25 (augmented)", "21 (augmented)");
+    assert_eq!(one(&better).rule, "protected.charm");
+    let open = charm
+        .split("{ Suffix")
+        .next()
+        .unwrap()
+        .replace(" of the Apprentice", "")
+        .replace("25 (augmented)", "30");
+    assert_eq!(one(&open).rule, "protected.charm");
+    let thawing = charm
+        .replace("Staunching", "Thawing")
+        .replace("Bleeding", "Freeze")
+        .replace("start Freeze", "become Frozen")
+        .replace("25 (augmented)", "34 (augmented)");
+    assert_eq!(one(&thawing).action, Action::Vendor);
+    let ring = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .nth(2)
+        .unwrap();
+    let suffix = charm
+        .lines()
+        .skip_while(|line| !line.contains("Suffix Modifier"))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let forged = format!(
+        "{}\n{suffix}",
+        ring.replace("Lazuli Ring", "Lazuli Ring of the Apprentice")
+    );
+    assert_eq!(one(&forged).rule, "protected.modifier");
+}
+
+#[test]
+fn duration_protections_and_changed_charm_data_win() {
+    let error = Profile::parse("[[review]]\nslot='ring'\nminimum={charm_duration_percent=31}");
+    assert!(matches!(error, Err(message) if message.contains("only for charms")));
+    let charm = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let data = Catalogue::bundled();
+    let profile =
+        Profile::parse("[[review]]\nslot='charm'\nminimum={charm_duration_percent=31}").unwrap();
+    assert_eq!(
+        classify_using(charm, data, &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+    for limit in ["", "max_charm_duration_percent = 30"] {
+        let strict =
+            Rules::parse(&DEFAULTS.replace("max_charm_duration_percent = 35", limit)).unwrap();
+        assert_eq!(
+            classify_using(charm, data, &strict, &Profile::default())[0].action,
+            Action::Review
+        );
+    }
+    let mut changed = data.clone();
+    changed.bases.get_mut("Staunching Charm").unwrap()[0]
+        .properties
+        .charges_per_use = Some(25);
+    assert_eq!(classify_with(charm, &changed)[0].rule, "protected.changed");
+    let extra = charm
+        .replace("Staunching", "Antidote")
+        .replace("Bleeding", "Poison")
+        .replace("start Poison", "become Poisoned")
+        .replace("of the Apprentice", "of the Bountiful")
+        .replace("25 (augmented) of 40", "20 of 60 (augmented)")
+        .replace("Tier: 6", "Tier: 3")
+        .replace(
+            "15(17-15)% reduced Charges per use",
+            "50(47-54)% increased maximum Charges",
+        );
+    assert_eq!(one(&extra).rule, "protected.charm");
+}
+
+#[test]
 fn ordinary_magic_gear_can_have_one_verified_roll() {
     let queued = include_str!("fixtures/queued.txt");
     let items = classify(queued);

@@ -1,4 +1,5 @@
 mod catalogue;
+mod charm;
 mod config;
 mod equipment;
 mod modifier;

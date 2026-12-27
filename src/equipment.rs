@@ -17,6 +17,7 @@ pub enum Slot {
     Ring,
     Amulet,
     Belt,
+    Charm,
 }
 
 impl Slot {
@@ -34,6 +35,7 @@ impl Slot {
             "Ring" => Self::Ring,
             "Amulet" => Self::Amulet,
             "Belt" => Self::Belt,
+            "UtilityFlask" => Self::Charm,
             _ => return None,
         })
     }

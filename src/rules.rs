@@ -41,6 +41,7 @@ impl Metric {
             Self::MoreSpellDamage => "% more spell damage",
             Self::CastSpeed => "% cast speed",
             Self::PhysicalPercent => "% physical damage",
+            Self::CharmDurationPercent => "% increased charm duration",
         }
     }
 }
@@ -93,6 +94,7 @@ impl Totals {
                 "#% more Spell Damage" => MoreSpellDamage,
                 "#% increased Cast Speed" => CastSpeed,
                 "#% increased Physical Damage" => PhysicalPercent,
+                "#% increased Duration" if item.class == "Charms" => CharmDurationPercent,
                 _ => continue,
             };
             *totals.0.entry(key).or_default() += roll.value;
@@ -301,6 +303,15 @@ fn strength(stat: &Stat, tier: u8, r: &Disposal) -> Strength {
 
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
+    if gear.slot == Slot::Charm {
+        return Some(match item.charm.weak(item, r.max_charm_duration_percent?) {
+            Some(reason) => disposal(item, gear, r, "charm.weak", reason),
+            None => Decision::review(
+                "protected.charm",
+                "Check charm effect, duration and charges",
+            ),
+        });
+    }
     let magic = item.rarity == "Magic";
     let open = gear.open_prefixes + gear.open_suffixes;
     if (magic && gear.slot.attack_weapon() && open != 0)
@@ -381,6 +392,16 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         ),
         _ => return None,
     };
+    Some(disposal(item, gear, r, rule, reason))
+}
+
+fn disposal(
+    item: &Item,
+    gear: &Equipment,
+    r: &Disposal,
+    rule: &'static str,
+    reason: String,
+) -> Decision {
     let mut reasons = vec![reason];
     let action = if r.prefer_salvage
         && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0)
@@ -393,16 +414,20 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         ));
         Action::Salvage
     } else {
-        match if magic { r.magic } else { r.rare } {
+        match if item.rarity == "Magic" {
+            r.magic
+        } else {
+            r.rare
+        } {
             Preference::Vendor => Action::Vendor,
             Preference::Disenchant => Action::Disenchant,
         }
     };
-    Some(Decision {
+    Decision {
         action,
         rule,
         reasons,
-    })
+    }
 }
 
 pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Profile) -> Decision {

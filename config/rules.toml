@@ -23,6 +23,8 @@ magic = "VENDOR"
 rare = "DISENCHANT"
 prefer_salvage = true
 allow_moderate_secondary = true
+# A lower limit keeps more duration charms. Omit to keep all charms.
+max_charm_duration_percent = 35
 # Upper bounds for weak rolls. Rare gear can have one moderate secondary roll.
 max_attack_dps = 100
 max_life = 39
