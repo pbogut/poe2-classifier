@@ -1,0 +1,10 @@
+Item Class: Wands
+Rarity: Magic
+Glyphic Torture Wand of Prestidigitation
+--------
+Item Level: 70
+--------
+{ Prefix Modifier "Glyphic" (Tier: 2) }
+49(47-51)% more Spell Damage
+{ Suffix Modifier "of Prestidigitation" (Tier: 2) }
+25(25-27)% increased Cast Speed

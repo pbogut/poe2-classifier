@@ -1,0 +1,18 @@
+Item Class: Gloves
+Rarity: Rare
+Ash Grip
+Hardened Bracers
+--------
+Evasion Rating: 163 (augmented)
+--------
+Item Level: 68
+--------
+{ Prefix Modifier "Flea's" (Tier: 6) }
+10(6-13)% increased Evasion Rating
++8(7-10) to maximum Life
+{ Prefix Modifier "Beryl" (Tier: 9) }
++12(10-14) to maximum Mana
+{ Suffix Modifier "of the Whelpling" (Tier: 8) }
++8(6-10)% to Fire Resistance
+{ Suffix Modifier "of the Mongoose" (Tier: 9) }
++6(5-8) to Dexterity

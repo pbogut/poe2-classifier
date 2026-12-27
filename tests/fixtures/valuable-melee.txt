@@ -1,0 +1,16 @@
+Item Class: Two Hand Maces
+Rarity: Rare
+Iron Strike
+Greatmace
+--------
+Physical Damage: 205-401 (augmented)
+Attacks per Second: 1.24 (augmented)
+--------
+Item Level: 70
+--------
+{ Prefix Modifier "Cruel" (Tier: 3) }
+142(135-154)% increased Physical Damage
+{ Prefix Modifier "Tempered" (Tier: 2) }
+Adds 30(27-41) to 51(46-69) Physical Damage
+{ Suffix Modifier "of Infamy" (Tier: 2) }
+24(23-25)% increased Attack Speed

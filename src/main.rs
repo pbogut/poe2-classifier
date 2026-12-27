@@ -1,5 +1,9 @@
+mod update;
+
 use clap::Parser;
+use poe2_classifier::{Profile, Rules};
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
 
 /// Classify English Path of Exile 2 item descriptions offline.
 #[derive(Parser)]
@@ -11,6 +15,12 @@ struct Cli {
     /// Emit one JSON array, including for a single item.
     #[arg(long)]
     json: bool,
+    /// External TOML profile with additional review criteria.
+    #[arg(long)]
+    profile: Option<PathBuf>,
+    /// Full TOML rules file to use instead of the bundled thresholds.
+    #[arg(long)]
+    rules: Option<PathBuf>,
     /// Fetch, validate and atomically install RePoE data.
     #[arg(long, exclusive = true)]
     update: bool,
@@ -33,6 +43,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         update::version(&data, source);
         return Ok(());
     }
+    let profile = match cli.profile {
+        Some(path) => Profile::parse(&std::fs::read_to_string(path)?)?,
+        None => Profile::default(),
+    };
+    let rules = match cli.rules {
+        Some(path) => Rules::parse(&std::fs::read_to_string(path)?)?,
+        None => Rules::default(),
+    };
     let input = match cli.text {
         Some(text) => text,
         None => {
@@ -41,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             text
         }
     };
-    let results = poe2_classifier::classify_with(&input, &data);
+    let results = poe2_classifier::classify_using(&input, &data, &rules, &profile);
     let mut out = io::stdout().lock();
     if cli.json {
         serde_json::to_writer(&mut out, &results)?;
@@ -60,4 +78,3 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-mod update;

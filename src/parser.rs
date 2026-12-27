@@ -12,6 +12,7 @@ pub struct Item {
     pub sockets: Option<usize>,
     pub damage: BTreeMap<String, (u32, u32)>,
     pub aps_hundredths: Option<u32>,
+    pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
     pub issue: Option<&'static str>,
 }
@@ -42,7 +43,7 @@ impl Item {
             "Sockets" => {
                 let mut count = 0;
                 for socket in value.split_whitespace() {
-                    if !matches!(socket, "S" | "A") {
+                    if socket != "S" {
                         return None;
                     }
                     count += 1;
@@ -81,7 +82,7 @@ impl Item {
                 }
             }
             "Armour" | "Evasion Rating" | "Energy Shield" => {
-                value.parse::<u32>().ok()?;
+                self.defences.insert(key.to_owned(), value.parse().ok()?);
             }
             "Requires" if !value.is_empty() => (),
             _ => return None,

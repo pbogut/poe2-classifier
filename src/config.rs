@@ -1,0 +1,134 @@
+use crate::equipment::Slot;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    pub(crate) boots: Boots,
+    pub(crate) general: General,
+    pub(crate) disposal: Disposal,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Boots {
+    pub speed: u8,
+    pub combined_speed: u8,
+    pub combined_life: u16,
+    pub combined_resistance: u16,
+    pub high_life: u16,
+    pub high_resistance: u16,
+    pub open_prefix_resistance: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct General {
+    pub pair_tier: u8,
+    pub triple_tier: u8,
+    pub exceptional_life: u16,
+    pub exceptional_resistance: u16,
+    pub exceptional_physical_percent: u16,
+    pub exceptional_spell_percent: u16,
+    pub exceptional_more_spell_percent: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Disposal {
+    pub magic: Preference,
+    pub rare: Preference,
+    pub prefer_salvage: bool,
+    pub max_attack_dps: u16,
+    pub max_life: u16,
+    pub max_elemental_resistance: u16,
+    pub max_mana: u16,
+    pub max_attribute: u16,
+    pub max_flat_defence: u16,
+    pub max_defence_percent: u16,
+    pub max_added_hit: u16,
+    pub max_attack_speed: u16,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "UPPERCASE")]
+pub(crate) enum Preference {
+    Vendor,
+    Disenchant,
+}
+
+impl Rules {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let r: Rules = toml::from_str(text).map_err(|e| e.to_string())?;
+        if r.general.pair_tier == 0
+            || r.general.pair_tier > r.general.triple_tier
+            || r.boots.combined_speed > r.boots.speed
+        {
+            return Err("invalid tier or movement speed thresholds".into());
+        }
+        Ok(r)
+    }
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self::parse(include_str!("../config/rules.toml")).expect("invalid default rules")
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub(crate) review: Vec<Criterion>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Criterion {
+    pub slot: Slot,
+    pub minimum: BTreeMap<Metric, f64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Metric {
+    Life,
+    Mana,
+    FireResistance,
+    LightningResistance,
+    ColdResistance,
+    ChaosResistance,
+    ElementalResistance,
+    MovementSpeed,
+    Evasion,
+    EvasionPercent,
+    AttackSpeed,
+    Dps,
+    Strength,
+    Dexterity,
+    Intelligence,
+    SpellDamage,
+    MoreSpellDamage,
+    CastSpeed,
+    PhysicalPercent,
+}
+
+impl Profile {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let p: Profile = toml::from_str(text).map_err(|e| e.to_string())?;
+        if p.review.is_empty()
+            || p.review.iter().any(|r| {
+                r.minimum.is_empty()
+                    || r.minimum.values().any(|v| !v.is_finite() || *v <= 0.0)
+                    || (r.minimum.contains_key(&Metric::Dps) && !r.slot.attack_weapon())
+            })
+        {
+            return Err(
+                "expected review entries with positive minimums and DPS only for attack weapons"
+                    .into(),
+            );
+        }
+        Ok(p)
+    }
+}

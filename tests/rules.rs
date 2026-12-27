@@ -1,0 +1,321 @@
+use poe2_classifier::{
+    Action, Catalogue, Classification, Profile, Rules, classify, classify_using, classify_with,
+};
+
+const REAL: &str = include_str!("fixtures/real.txt");
+const RING: &str = include_str!("fixtures/weak-ring.txt");
+const GLOVES: &str = include_str!("fixtures/weak-gloves.txt");
+const PROFILE: &str = include_str!("../examples/profile.toml");
+const DEFAULTS: &str = include_str!("../config/rules.toml");
+
+fn one(text: &str) -> Classification {
+    let mut batch = classify(text);
+    assert_eq!(batch.len(), 1);
+    batch.remove(0)
+}
+
+fn boots(modifiers: &str) -> Classification {
+    one(&format!(
+        "Item Class: Boots\nRarity: Rare\nTest Pair\nLeatherplate Boots\n--------\nItem Level: 65\n--------\n{modifiers}"
+    ))
+}
+
+const SPEED: &str = "{ Prefix Modifier \"Gazelle's\" (Tier: 3) }\n25% increased Movement Speed";
+const LIFE: &str = "{ Prefix Modifier \"Hale\" (Tier: 9) }\n+16 to maximum Life";
+const FIRE: &str = "{ Suffix Modifier \"of the Drake\" (Tier: 6) }\n+20% to Fire Resistance";
+const COLD: &str = "{ Suffix Modifier \"of the Narwhal\" (Tier: 6) }\n+20% to Cold Resistance";
+
+#[test]
+fn supplied_regressions_and_independent_batches() {
+    let items = classify(REAL);
+    assert_eq!(items[0].action, Action::Vendor);
+    assert_eq!(items[0].stats.open_prefixes, Some(0));
+    assert_eq!(items[0].stats.open_suffixes, Some(0));
+    assert_eq!(items[0].stats.dps, Some(92.95));
+    assert_eq!(items[1].action, Action::Review);
+    assert_eq!(items[1].stats.open_prefixes, None);
+    assert_eq!(items[1].rule, "protected.tablet");
+    let renamed = REAL
+        .replace("Crackling", "Humming")
+        .replace("Tier: 7", "Tier: 10")
+        .replace("1(1-2) to 41(36-52)", "1 to 5(4-6)")
+        .replace("1-41", "1-5");
+    assert_eq!(classify(&renamed)[0].action, Action::Vendor);
+    assert_eq!(classify(&format!("{REAL}\n{REAL}")).len(), 4);
+}
+
+#[test]
+fn truncated_examples_cannot_trigger_disposal() {
+    for text in [
+        REAL.split("\n\n").next().unwrap(),
+        RING.trim(),
+        GLOVES.trim(),
+    ] {
+        let mut batch = String::new();
+        for (i, _) in text
+            .char_indices()
+            .filter(|(i, _)| *i >= "Item Class:".len())
+        {
+            batch.push_str(&text[..i]);
+            batch.push_str("\n\n");
+        }
+        assert!(
+            classify(&batch)
+                .iter()
+                .all(|result| result.action == Action::Review)
+        );
+    }
+}
+
+#[test]
+fn low_rolls_and_salvage_precedence() {
+    let rare = one(GLOVES);
+    assert_eq!(rare.action, Action::Disenchant, "{rare:?}");
+    assert_eq!(rare.stats.open_prefixes, Some(1));
+    for property in ["Sockets: S", "Quality: +5% (augmented)"] {
+        let text = GLOVES.replace("Item Level:", &format!("{property}\nItem Level:"));
+        assert_eq!(one(&text).action, Action::Salvage);
+        assert_eq!(
+            one(&text.replace("Bracers", "Mystery")).action,
+            Action::Review
+        );
+    }
+    let magic = "{ Prefix Modifier \"Hale\" (Tier: 9) }\n+16 to maximum Life\n{ Suffix Modifier \"of the Whelpling\" (Tier: 8) }\n+8% to Fire Resistance";
+    let text = format!(
+        "Item Class: Boots\nRarity: Magic\nHale Leatherplate Boots of the Whelpling\n--------\nItem Level: 67\n--------\n{magic}"
+    );
+    assert_eq!(one(&text).action, Action::Vendor);
+    assert_eq!(
+        one(&text.replace("Hale ", "").replace(&format!("{LIFE}\n"), "")).action,
+        Action::Review
+    );
+}
+
+#[test]
+fn personal_protections_and_preferences() {
+    let ring = one(RING);
+    assert_eq!(ring.action, Action::Disenchant, "{ring:?}");
+    let data = Catalogue::bundled();
+    let p = Profile::parse(PROFILE).unwrap();
+    let r = Rules::default();
+    let personal = classify_using(RING, data, &r, &p);
+    assert_eq!(personal[0].rule, "profile.match");
+    assert_eq!(personal[0].action, Action::Review);
+    assert_eq!(
+        classify_using(&RING.replace("+17(", "+16("), data, &r, &p)[0].action,
+        Action::Disenchant
+    );
+    let custom = Rules::parse(
+        &DEFAULTS
+            .replace("DISENCHANT", "VENDOR")
+            .replace("true", "false"),
+    )
+    .unwrap();
+    let socketed = GLOVES.replace("Item Level", "Sockets: S\nItem Level");
+    assert_eq!(
+        classify_using(&socketed, data, &custom, &p)[0].action,
+        Action::Vendor
+    );
+    let strict =
+        Rules::parse(&DEFAULTS.replace("max_attack_dps = 100", "max_attack_dps = 92")).unwrap();
+    assert_eq!(
+        classify_using(REAL, data, &strict, &p)[0].action,
+        Action::Review
+    );
+    assert!(Profile::parse(&PROFILE.replace("life =", "liffe =")).is_err());
+    assert!(Profile::parse("").is_err());
+    assert!(Rules::parse(&DEFAULTS.replace("pair_tier = 2", "pair_tier = 4")).is_err());
+}
+
+#[test]
+fn boot_thresholds() {
+    let speed = SPEED
+        .replace("Gazelle", "Cheetah")
+        .replace("25%", "30%")
+        .replace("Tier: 3", "Tier: 2");
+    assert_eq!(
+        boots(&format!("{speed}\n{FIRE}\n{LIFE}")).rule,
+        "boots.speed"
+    );
+    let pair = format!("{SPEED}\n{FIRE}\n{COLD}");
+    assert_eq!(boots(&pair).rule, "boots.combination");
+    assert_ne!(
+        boots(&pair.replace("20% to Cold", "19% to Cold")).rule,
+        "boots.combination"
+    );
+    let life =
+        format!("{SPEED}\n{FIRE}\n{{ Prefix Modifier \"Robust\" (Tier: 4) }}\n+80 to maximum Life");
+    assert_eq!(boots(&life).rule, "boots.combination");
+    assert_ne!(
+        boots(
+            &life
+                .replace("Robust", "Stout")
+                .replace("80", "79")
+                .replace("Tier: 4", "Tier: 5")
+        )
+        .rule,
+        "boots.combination"
+    );
+    let high = "{ Prefix Modifier \"Virile\" (Tier: 2) }\n+120 to maximum Life\n{ Suffix Modifier \"of the Kiln\" (Tier: 5) }\n+25% to Fire Resistance\n{ Suffix Modifier \"of the Yeti\" (Tier: 5) }\n+25% to Cold Resistance";
+    assert_eq!(boots(high).rule, "boots.life_resistance");
+    assert_ne!(
+        boots(&high.replace("25% to Cold", "24% to Cold")).rule,
+        "boots.life_resistance"
+    );
+}
+
+#[test]
+fn resistance_needs_a_free_prefix_for_movement() {
+    let res = "{ Suffix Modifier \"of the Kiln\" (Tier: 5) }\n+25% to Fire Resistance\n{ Suffix Modifier \"of the Yeti\" (Tier: 5) }\n+25% to Cold Resistance\n{ Suffix Modifier \"of the Thunderhead\" (Tier: 5) }\n+25% to Lightning Resistance";
+    let open =
+        format!("{LIFE}\n{{ Prefix Modifier \"Agile\" (Tier: 6) }}\n+12 to Evasion Rating\n{res}");
+    let blocked = format!("{open}\n{{ Prefix Modifier \"Beryl\" (Tier: 9) }}\n+12 to maximum Mana");
+    assert_eq!(boots(&open).rule, "boots.open_prefix");
+    assert_ne!(
+        boots(&open.replace("25% to Fire", "24% to Fire")).rule,
+        "boots.open_prefix"
+    );
+    assert_eq!(boots(&blocked).stats.open_prefixes, Some(0));
+    assert_eq!(boots(&blocked).rule, "review.unmatched");
+    assert_eq!(
+        boots(&open.replace("Tier: 9", "Tier: ?"))
+            .stats
+            .open_prefixes,
+        None
+    );
+}
+
+#[test]
+fn off_build_combinations() {
+    for item in [
+        include_str!("fixtures/valuable-caster.txt"),
+        include_str!("fixtures/valuable-melee.txt"),
+    ] {
+        let result = one(item);
+        assert_eq!(result.rule, "general.combination", "{result:?}");
+        assert_eq!(result.action, Action::Review);
+    }
+}
+
+#[test]
+fn safety_checks_win() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    for (from, to) in [
+        ("Magic", "Unique"),
+        ("Tier: 7", "Tier: 99"),
+        ("Tier: 1", "Tier: 4"),
+        ("1.30", "0.01"),
+        ("33-68", "1-1"),
+        ("1-41 (lightning)", "1-1 (lightning)"),
+        ("Attack, Speed", "Attack, Speed, Fractured"),
+        ("Item Level:", "Energy Shield: 1234\nItem Level:"),
+        ("Item Level:", "Sockets: A\nItem Level:"),
+        ("Greatbow", "Double Limb Bow"),
+        ("Bows", "Waystones"),
+        ("65", "71"),
+        ("65", "64"),
+        ("Crackling", "Unrecognised"),
+        ("41(36-52)", "41(30-52)"),
+        ("18(17-19)", "10"),
+        ("Attack Speed", "Attack Power"),
+        ("Attacks per Second: 1.30 (augmented)", ""),
+        ("Physical Damage: 33-68", ""),
+        ("Lightning Damage: 1-41 (lightning)", ""),
+        ("33-68", "130-176"),
+        ("Item Level: 65", "Item Level: 65\n--------\nCorrupted"),
+        ("Prefix Modifier", "Fractured Prefix Modifier"),
+        (
+            "increased Attack Speed",
+            "increased Attack Speed\n+2 to Level of all Projectile Skills",
+        ),
+    ] {
+        let result = one(&bow.replace(from, to));
+        assert_eq!(result.action, Action::Review, "{from} -> {to}: {result:?}");
+    }
+    let mut changed = Catalogue::bundled().clone();
+    changed
+        .modifiers
+        .get_mut("LocalAddedLightningDamage4")
+        .unwrap()
+        .required_level += 1;
+    assert_eq!(classify_with(bow, &changed)[0].rule, "protected.changed");
+}
+
+#[test]
+fn inconsistent_local_rolls_cannot_lower_displayed_dps_into_disposal() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    let elemental = bow
+        .replace("1-41", "2-52")
+        .replace("1(1-2) to 41", "2(1-2) to 52");
+    assert_eq!(one(&elemental).stats.dps, Some(100.75));
+    assert_eq!(
+        one(&elemental.replace("1.30", "1.20")).rule,
+        "protected.damage"
+    );
+    let physical = bow
+        .replace("Crackling", "Annealed")
+        .replace("Tier: 7", "Tier: 4")
+        .replace("Lightning Damage: 1-41 (lightning)\n", "")
+        .replace(
+            "1(1-2) to 41(36-52) Lightning",
+            "20(13-20) to 35(23-35) Physical",
+        )
+        .replace("33-68", "53-103");
+    assert_eq!(one(&physical).action, Action::Review);
+    let truncated = one(&physical.replace("53-103", "53-100"));
+    assert_eq!(truncated.stats.dps, Some(99.45));
+    assert_eq!(truncated.rule, "protected.damage");
+}
+
+#[test]
+fn all_resistances_count_three_times_and_chaos_is_separate() {
+    let text = RING
+        .replace(
+            "of the Whelpling\" (Tier: 8",
+            "of the Kaleidoscope\" (Tier: 3",
+        )
+        .replace(
+            "+8(6-10)% to Fire Resistance",
+            "+10(9-11)% to all Elemental Resistances",
+        )
+        .replace("of the Storm", "of the Lost")
+        .replace(
+            "+17(16-20)% to Lightning Resistance",
+            "+6(4-7)% to Chaos Resistance",
+        );
+    for (threshold, expected) in [(30, "profile.match"), (31, "review.unmatched")] {
+        let p = Profile::parse(&format!("[[review]]\nslot='ring'\nminimum={{elemental_resistance={threshold},chaos_resistance=6}}")).unwrap();
+        let result = classify_using(&text, Catalogue::bundled(), &Rules::default(), &p);
+        assert_eq!(result[0].rule, expected, "{result:?}");
+    }
+}
+
+#[test]
+fn craft_and_profile_signals_are_independent() {
+    let text = "{ Prefix Modifier \"Virile\" (Tier: 2) }\n+120 to maximum Life\n{ Suffix Modifier \"of the Whelpling\" (Tier: 8) }\n+8% to Fire Resistance\n{ Suffix Modifier \"of the Seal\" (Tier: 8) }\n+7% to Cold Resistance";
+    assert_eq!(boots(text).rule, "general.craft");
+    let p = Profile::parse("[[review]]\nslot='caster'\nminimum={more_spell_damage=49}").unwrap();
+    let items = classify_using(
+        include_str!("fixtures/valuable-caster.txt"),
+        Catalogue::bundled(),
+        &Rules::default(),
+        &p,
+    );
+    assert_eq!(items[0].reasons.len(), 2);
+}
+
+#[test]
+fn profile_evasion_uses_displayed_rating() {
+    let profile = Profile::parse("[[review]]\nslot='gloves'\nminimum={evasion=150}").unwrap();
+    for (input, rule) in [
+        (GLOVES.to_owned(), "profile.match"),
+        (GLOVES.replace("163", "149"), "armour.weak"),
+        (
+            GLOVES.replace("Evasion Rating: 163 (augmented)", ""),
+            "profile.missing",
+        ),
+    ] {
+        let result = classify_using(&input, Catalogue::bundled(), &Rules::default(), &profile);
+        assert_eq!(result[0].rule, rule);
+    }
+}

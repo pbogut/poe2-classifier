@@ -1,0 +1,16 @@
+# Each entry adds a reason for REVIEW. All minimums within an entry must match.
+[[review]]
+slot = "ring"
+minimum = { life = 1, fire_resistance = 1, lightning_resistance = 17 }
+
+[[review]]
+slot = "boots"
+minimum = { movement_speed = 25, life = 78, elemental_resistance = 46 }
+
+[[review]]
+slot = "bow"
+minimum = { dps = 190 }
+
+[[review]]
+slot = "gloves"
+minimum = { attack_speed = 10, life = 30 }

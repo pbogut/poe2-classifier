@@ -79,3 +79,38 @@ fn update_is_exclusive() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn profile_is_opt_in_and_bad_configuration_stops_classification() {
+    let ring = include_str!("fixtures/weak-ring.txt");
+    let plain = command().args(["--text", ring]).output().unwrap();
+    assert!(String::from_utf8_lossy(&plain.stdout).starts_with("DISENCHANT · Ash Spiral"));
+    let custom = command()
+        .args([
+            "--text",
+            ring,
+            "--json",
+            "--profile",
+            "examples/profile.toml",
+            "--rules",
+            "config/rules.toml",
+        ])
+        .output()
+        .unwrap();
+    let items: Vec<serde_json::Value> = serde_json::from_slice(&custom.stdout).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["action"], "REVIEW");
+    assert_eq!(items[0]["rule"], "profile.match");
+    for (flag, path) in [
+        ("--profile", "config/rules.toml"),
+        ("--rules", "examples/profile.toml"),
+    ] {
+        let output = command()
+            .args(["--text", ring, "--json", flag, path])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}

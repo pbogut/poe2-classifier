@@ -1,0 +1,18 @@
+Item Class: Rings
+Rarity: Rare
+Ash Spiral
+Lazuli Ring
+--------
+Item Level: 66
+--------
+{ Implicit Modifier }
++20(20-30) to maximum Mana
+--------
+{ Prefix Modifier "Hale" (Tier: 8) }
++18(10-19) to maximum Life
+{ Prefix Modifier "Beryl" (Tier: 12) }
++12(10-14) to maximum Mana
+{ Suffix Modifier "of the Whelpling" (Tier: 8) }
++8(6-10)% to Fire Resistance
+{ Suffix Modifier "of the Storm" (Tier: 6) }
++17(16-20)% to Lightning Resistance

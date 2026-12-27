@@ -1,8 +1,12 @@
 mod catalogue;
+mod config;
+mod equipment;
 mod modifier;
 mod parser;
+mod rules;
 
 pub use catalogue::Catalogue;
+pub use config::{Profile, Rules};
 pub use modifier::{Kind, Modifier, Roll, Stat};
 pub use parser::{Item, parse};
 use serde::Serialize;
@@ -42,6 +46,8 @@ pub struct Stats {
     pub dps: Option<f64>,
     pub prefixes: usize,
     pub suffixes: usize,
+    pub open_prefixes: Option<usize>,
+    pub open_suffixes: Option<usize>,
 }
 
 pub fn classify(input: &str) -> Vec<Classification> {
@@ -49,37 +55,36 @@ pub fn classify(input: &str) -> Vec<Classification> {
 }
 
 pub fn classify_with(input: &str, catalogue: &Catalogue) -> Vec<Classification> {
+    classify_using(input, catalogue, &Rules::default(), &Profile::default())
+}
+
+pub fn classify_using(
+    input: &str,
+    catalogue: &Catalogue,
+    rules: &Rules,
+    profile: &Profile,
+) -> Vec<Classification> {
     parse(input)
         .into_iter()
         .map(|item| {
-            let (rule, reason) = match item.issue {
-                _ if matches!(item.class.as_str(), "Tablet" | "Tablets") => {
-                    ("protected.tablet", "Protected tablet")
-                }
-                Some(issue) => ("protected.incomplete", issue),
-                None if catalogue.base(&item).is_none() => {
-                    ("protected.base", "Unknown or ambiguous base")
-                }
-                None if item
-                    .modifiers
-                    .iter()
-                    .any(|m| !catalogue.known_affix(&m.name, m.kind)) =>
-                {
-                    ("protected.modifier", "Unrecognised affix")
-                }
-                None => ("review.unmatched", "No confident disposal rule matched"),
+            let check = equipment::inspect(&item, catalogue);
+            let decision = match &check {
+                Err((rule, reason)) => rules::Decision::review(rule, *reason),
+                Ok(gear) => rules::decide(&item, gear, rules, profile),
             };
             Classification {
                 stats: Stats {
                     dps: item.dps(),
                     prefixes: item.count(Kind::Prefix),
                     suffixes: item.count(Kind::Suffix),
+                    open_prefixes: check.as_ref().ok().map(|g| g.open_prefixes),
+                    open_suffixes: check.as_ref().ok().map(|g| g.open_suffixes),
                 },
                 name: item.name,
                 base: item.base,
-                action: Action::Review,
-                rule,
-                reasons: vec![reason.to_owned()],
+                action: decision.action,
+                rule: decision.rule,
+                reasons: decision.reasons,
             }
         })
         .collect()

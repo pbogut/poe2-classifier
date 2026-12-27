@@ -1,9 +1,10 @@
-use crate::{Item, Kind};
+use crate::{Item, Kind, Modifier, Stat};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const BUNDLED: &[u8] = include_bytes!("../data/catalogue.json");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -21,6 +22,17 @@ pub struct Base {
     pub drop_level: u16,
     pub tags: Vec<String>,
     pub implicits: Vec<String>,
+    pub properties: Properties,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Properties {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical_damage_min: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical_damage_max: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack_time: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -145,6 +157,13 @@ impl Catalogue {
                 return Err("invalid reference modifier");
             }
         }
+        let bow = &self.bases["Greatbow"][0].properties;
+        if bow.physical_damage_min.is_none()
+            || bow.physical_damage_max.is_none()
+            || bow.attack_time.is_none_or(|t| t == 0)
+        {
+            return Err("invalid reference weapon properties");
+        }
         Ok(())
     }
 
@@ -162,14 +181,96 @@ impl Catalogue {
         (item.class == class || item.class == base.item_class).then_some(base)
     }
 
-    pub fn known_affix(&self, name: &str, kind: Kind) -> bool {
-        let ty = match kind {
+    pub(crate) fn affix(
+        &self,
+        block: &Modifier,
+        base: &Base,
+        level: u8,
+    ) -> Option<(&str, &Definition)> {
+        let ty = match block.kind {
             Kind::Prefix => "prefix",
             Kind::Suffix => "suffix",
-            _ => return true,
+            _ => return None,
         };
-        self.modifiers
-            .values()
-            .any(|m| m.generation_type == ty && m.name == name)
+        let mut matches = self.modifiers.iter().filter(|(_, m)| {
+            m.name == block.name
+                && m.generation_type == ty
+                && m.required_level <= u16::from(level)
+                && m.eligible(base)
+                && m.matches(block)
+        });
+        let (id, def) = matches.next()?;
+        matches.next().is_none().then_some((id, def))
     }
+
+    // RePoE's numbered series run from weakest to strongest. Count the
+    // stronger entries on this base, including those above the item level.
+    pub(crate) fn tier(&self, id: &str, base: &Base) -> Option<u8> {
+        let family = |key: &str| key.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        let prefix = &id[..family(id)];
+        let step: u16 = id[prefix.len()..].parse().ok()?;
+        let mut tier = 1u8;
+        for (key, def) in self
+            .modifiers
+            .range(prefix.to_owned()..)
+            .take_while(|(k, _)| k.starts_with(prefix))
+        {
+            if family(key) == prefix.len()
+                && def.eligible(base)
+                && key[prefix.len()..].parse::<u16>().ok()? > step
+            {
+                tier = tier.checked_add(1)?;
+            }
+        }
+        Some(tier)
+    }
+}
+
+impl Definition {
+    fn eligible(&self, base: &Base) -> bool {
+        self.spawn_weights
+            .iter()
+            .find(|w| base.tags.contains(&w.tag))
+            .is_some_and(|w| w.weight > 0)
+    }
+
+    pub(crate) fn matches(&self, block: &Modifier) -> bool {
+        let Some(text) = &self.text else { return false };
+        let mut unmatched: Vec<_> = block.stats.iter().collect();
+        // RePoE's display order can differ from the clipboard for hybrid affixes.
+        for line in text.lines() {
+            let Some(expected) = source_stat(line) else {
+                return false;
+            };
+            let Some(index) = unmatched.iter().position(|actual| {
+                actual.template == expected.template
+                    && actual.rolls.len() == expected.rolls.len()
+                    && actual
+                        .rolls
+                        .iter()
+                        .zip(&expected.rolls)
+                        .all(|(roll, reference)| {
+                            let (lo, hi) = reference
+                                .range
+                                .unwrap_or((reference.value, reference.value));
+                            (lo..=hi).contains(&roll.value)
+                                && roll.range.is_none_or(|range| range == (lo, hi))
+                        })
+            }) else {
+                return false;
+            };
+            unmatched.swap_remove(index);
+        }
+        unmatched.is_empty()
+    }
+}
+
+fn source_stat(line: &str) -> Option<Stat> {
+    static LINK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[(?:[^|\]]+\|)?([^\]]+)\]").unwrap());
+    static RANGE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)").unwrap());
+    let text = LINK.replace_all(line, "$1");
+    // Supply the minimum as a valid sample roll to reuse the clipboard parser.
+    Stat::parse(&RANGE.replace_all(&text, "${1}($1-$2)"))
 }
