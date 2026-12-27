@@ -1,7 +1,7 @@
 use crate::{Item, Kind, Modifier, Stat};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 const FORMAT: u32 = 3;
@@ -226,23 +226,29 @@ impl Catalogue {
     // RePoE's numbered series run from weakest to strongest. Count the
     // stronger entries on this base, including those above the item level.
     pub(crate) fn tier(&self, id: &str, base: &Base) -> Option<u8> {
-        let family = |key: &str| key.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-        let prefix = &id[..family(id)];
-        let step: u16 = id[prefix.len()..].parse().ok()?;
-        let mut tier = 1u8;
+        // Some IDs end in underscores, e.g. LifeRegeneration8_ and LifeRegeneration10__.
+        fn split_step(id: &str) -> (&str, &str) {
+            let id = id.trim_end_matches('_');
+            let family = id.trim_end_matches(|c: char| c.is_ascii_digit());
+            id.split_at(family.len())
+        }
+
+        let (prefix, number) = split_step(id);
+        let step = number.parse::<u16>().ok()?;
+        let mut steps = BTreeSet::new();
         for (key, def) in self
             .modifiers
             .range(prefix.to_owned()..)
             .take_while(|(k, _)| k.starts_with(prefix))
         {
-            if family(key) == prefix.len()
-                && def.eligible(base)
-                && key[prefix.len()..].parse::<u16>().ok()? > step
+            let (family, number) = split_step(key);
+            if family == prefix && def.eligible(base) && !steps.insert(number.parse::<u16>().ok()?)
             {
-                tier = tier.checked_add(1)?;
+                // Ambiguous steps cannot establish a trusted tier.
+                return None;
             }
         }
-        Some(tier)
+        u8::try_from(1 + steps.iter().filter(|&&n| n > step).count()).ok()
     }
 }
 

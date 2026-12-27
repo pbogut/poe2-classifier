@@ -1,4 +1,4 @@
-use poe2_classifier::{Catalogue, classify};
+use poe2_classifier::{Action, Catalogue, classify, classify_with};
 
 #[test]
 fn reference_items_are_known() {
@@ -7,6 +7,45 @@ fn reference_items_are_known() {
     assert_eq!(batch[1].rule, "protected.tablet");
     let unknown = classify(&include_str!("fixtures/real.txt").replace("Greatbow", "Mystery Bow"));
     assert_eq!(unknown[0].rule, "protected.base");
+}
+
+#[test]
+fn copied_boots_count_eligible_tiers_with_underscored_ids() {
+    let copied = include_str!("fixtures/copied.txt");
+    let items = classify(copied);
+    assert_eq!(
+        items.iter().map(|i| i.rule).collect::<Vec<_>>(),
+        [
+            "protected.class",
+            "review.unmatched",
+            "protected.class",
+            "review.unmatched"
+        ]
+    );
+    assert!(items.iter().all(|i| i.action == Action::Review));
+    assert_eq!(items[1].stats.open_prefixes, Some(1));
+    assert_eq!(items[1].stats.open_suffixes, Some(0));
+
+    let boots = copied.split("\n\n").nth(1).unwrap();
+    for name in ["Dauntless", "of the Troll"] {
+        let wrong = boots.replace(
+            &format!("{name}\" (Tier: 3)"),
+            &format!("{name}\" (Tier: 2)"),
+        );
+        assert_eq!(classify(&wrong)[0].rule, "protected.tier");
+    }
+
+    // Of Recuperation is LifeRegeneration8_, the strongest step on boots.
+    let top = boots
+        .replace("of the Troll\" (Tier: 3)", "of Recuperation\" (Tier: 1)")
+        .replace("11.1(9.1-13)", "20(18.1-23)");
+    assert_eq!(classify(&top)[0].rule, "review.unmatched");
+    let mut ambiguous = Catalogue::bundled().clone();
+    let duplicate = ambiguous.modifiers["LifeRegeneration8_"].clone();
+    ambiguous
+        .modifiers
+        .insert("LifeRegeneration8__".into(), duplicate);
+    assert_eq!(classify_with(boots, &ambiguous)[0].rule, "protected.tier");
 }
 
 #[test]

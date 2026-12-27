@@ -174,7 +174,7 @@ fn boot_thresholds() {
 fn resistance_needs_a_free_prefix_for_movement() {
     let res = "{ Suffix Modifier \"of the Kiln\" (Tier: 5) }\n+25% to Fire Resistance\n{ Suffix Modifier \"of the Yeti\" (Tier: 5) }\n+25% to Cold Resistance\n{ Suffix Modifier \"of the Thunderhead\" (Tier: 5) }\n+25% to Lightning Resistance";
     let open =
-        format!("{LIFE}\n{{ Prefix Modifier \"Agile\" (Tier: 6) }}\n+12 to Evasion Rating\n{res}");
+        format!("{LIFE}\n{{ Prefix Modifier \"Agile\" (Tier: 7) }}\n+12 to Evasion Rating\n{res}");
     let blocked = format!("{open}\n{{ Prefix Modifier \"Beryl\" (Tier: 9) }}\n+12 to maximum Mana");
     assert_eq!(boots(&open).rule, "boots.open_prefix");
     assert_ne!(
