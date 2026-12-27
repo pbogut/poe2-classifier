@@ -1,5 +1,5 @@
 use crate::config::{Boots, Caster, Disposal, General, Metric, Preference};
-use crate::equipment::{Equipment, Slot};
+use crate::equipment::{Equipment, Slot, defence_bonuses, increased_defences};
 use crate::{Action, Catalogue, Item, Kind, Profile, Rules, Stat};
 use std::collections::BTreeMap;
 
@@ -85,7 +85,9 @@ impl Totals {
                     continue;
                 }
                 "#% increased Movement Speed" => MovementSpeed,
-                "#% increased Evasion Rating" => EvasionPercent,
+                template if increased_defences(template).contains(&"Evasion Rating") => {
+                    EvasionPercent
+                }
                 "#% increased Attack Speed" => AttackSpeed,
                 "# to Strength" => Strength,
                 "# to Dexterity" => Dexterity,
@@ -267,9 +269,7 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
             return secondary(r.max_attribute, 27, 3);
         }
         "# to Evasion Rating" | "# to Armour" | "# to maximum Energy Shield" => r.max_flat_defence,
-        "#% increased Evasion Rating" | "#% increased Armour" | "#% increased Energy Shield" => {
-            r.max_defence_percent
-        }
+        template if !increased_defences(template).is_empty() => r.max_defence_percent,
         "#% to Fire Resistance" | "#% to Cold Resistance" | "#% to Lightning Resistance" => {
             r.max_elemental_resistance
         }
@@ -431,6 +431,18 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         if !b.implicits.is_empty() || !b.tags.iter().any(|tag| tag == "armour") {
             return None;
         }
+        let Some((added, percent)) = defence_bonuses(item) else {
+            return Some(Decision::review(
+                "protected.properties",
+                "Missing or inconsistent displayed defences",
+            ));
+        };
+        if added > r.max_flat_defence.into() || percent > r.max_defence_percent.into() {
+            return Some(Decision::review(
+                "armour.defences",
+                "Combined local defence bonuses exceed the weak roll limits",
+            ));
+        }
     }
     if gear.slot.attack_weapon() {
         if !crate::equipment::consistent_attack(item) {
@@ -451,12 +463,6 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         {
             return None;
         }
-    }
-    if gear.slot.armour() && !crate::equipment::consistent_defences(item) {
-        return Some(Decision::review(
-            "protected.properties",
-            "Missing or inconsistent displayed defences",
-        ));
     }
     let (rule, reason) = match base {
         _ if gear.slot == Slot::Caster => {

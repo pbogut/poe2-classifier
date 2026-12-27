@@ -96,16 +96,28 @@ const UNKNOWN: Protection<'static> = (
 );
 const CHANGED: Protection<'static> = ("protected.changed", "Catalogue definition needs review");
 
-// For the ordinary bases and simple rolls accepted by the disposal rules,
-// require the displayed defences to agree with the base and local bonuses.
-pub fn consistent_defences(item: &Item) -> bool {
-    if item.defences.is_empty() {
-        return false;
+pub fn increased_defences(template: &str) -> &'static [&'static str] {
+    match template {
+        "#% increased Armour" => &["Armour"],
+        "#% increased Evasion Rating" => &["Evasion Rating"],
+        "#% increased Energy Shield" => &["Energy Shield"],
+        "#% increased Armour and Evasion" => &["Armour", "Evasion Rating"],
+        "#% increased Armour and Energy Shield" => &["Armour", "Energy Shield"],
+        "#% increased Evasion and Energy Shield" => &["Evasion Rating", "Energy Shield"],
+        _ => &[],
     }
-    let Some(base) = Catalogue::bundled().base(item) else {
-        return false;
-    };
+}
+
+// Verify every displayed defence and return the largest combined local
+// bonuses to any single rating. Hybrid modifiers affect both ratings.
+pub fn defence_bonuses(item: &Item) -> Option<(f64, f64)> {
+    if item.defences.is_empty() {
+        return None;
+    }
+    let base = Catalogue::bundled().base(item)?;
     let p = &base.properties;
+    let mut max_added = 0f64;
+    let mut max_percent = 0f64;
     let quality = 1.0 + f64::from(item.quality.unwrap_or(0)) / 100.;
     for (name, range, flat) in [
         ("Armour", &p.armour, "# to Armour"),
@@ -117,26 +129,25 @@ pub fn consistent_defences(item: &Item) -> bool {
         ),
     ] {
         let Some(range) = range else { continue };
-        let Some(&actual) = item.defences.get(name) else {
-            return false;
-        };
-        let increased = format!("#% increased {name}");
+        let &actual = item.defences.get(name)?;
         let mut added = 0.0;
         let mut percent = 0.0;
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
             if stat.template == flat {
                 added += stat.rolls[0].value;
-            } else if stat.template == increased {
+            } else if increased_defences(&stat.template).contains(&name) {
                 percent += stat.rolls[0].value;
             }
         }
         let rating =
             |base: u32| ((f64::from(base) + added) * (1.0 + percent / 100.) * quality).round();
         if !(rating(range.min)..=rating(range.max)).contains(&f64::from(actual)) {
-            return false;
+            return None;
         }
+        max_added = max_added.max(added);
+        max_percent = max_percent.max(percent);
     }
-    true
+    Some((max_added, max_percent))
 }
 
 // These implicits appear as a skill property instead of an implicit block.

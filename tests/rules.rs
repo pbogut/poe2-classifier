@@ -238,6 +238,71 @@ fn ordinary_magic_gear_can_have_one_verified_roll() {
 }
 
 #[test]
+fn hybrid_defences_check_both_ratings_and_count_for_profiles() {
+    let profile =
+        Profile::parse("[[review]]\nslot='gloves'\nminimum={evasion_percent=20}").unwrap();
+    for (class, name, tier, effect, first, second) in [
+        (
+            "Gloves",
+            "Shadowy Linen Wraps",
+            7,
+            "Evasion and Energy Shield",
+            "Evasion Rating: 28",
+            "Energy Shield: 12",
+        ),
+        (
+            "Body Armours",
+            "Infixed Shaman Mantle",
+            8,
+            "Armour and Energy Shield",
+            "Armour: 155",
+            "Energy Shield: 49",
+        ),
+        (
+            "Boots",
+            "Scrapper's Braced Sabatons",
+            7,
+            "Armour and Evasion",
+            "Armour: 49",
+            "Evasion Rating: 42",
+        ),
+    ] {
+        let prefix = name.split_once(' ').unwrap().0;
+        let item = format!(
+            "Item Class: {class}\nRarity: Magic\n{name}\n--------\n{first}\n{second}\nItem Level: 67\n--------\n{{ Prefix Modifier \"{prefix}\" (Tier: {tier}) }}\n20(15-26)% increased {effect}"
+        );
+        assert_eq!(one(&item).action, Action::Vendor, "{name}");
+        for rating in [first, second] {
+            assert_eq!(one(&item.replace(rating, "")).rule, "protected.properties");
+            assert_eq!(
+                one(&item.replace(rating, &format!("{rating}0"))).rule,
+                "protected.properties"
+            );
+        }
+        if class == "Gloves" {
+            assert_eq!(
+                classify_using(&item, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+                "profile.match"
+            );
+        }
+    }
+}
+
+#[test]
+fn local_defence_bonuses_are_capped_in_total() {
+    let stacked = GLOVES
+        .replace("Beryl\" (Tier: 9)", "Shade's\" (Tier: 7)")
+        .replace(
+            "+12(10-14) to maximum Mana",
+            "21(15-26)% increased Evasion Rating",
+        )
+        .replace("136", "162");
+    assert_eq!(one(&stacked).rule, "armour.defences");
+    let boundary = stacked.replace("21(", "20(").replace("162", "161");
+    assert_eq!(one(&boundary).action, Action::Disenchant);
+}
+
+#[test]
 fn only_one_moderate_secondary_roll_can_pass() {
     let gear = GLOVES
         .replace("of the Mongoose\" (Tier: 9)", "of the Leopard\" (Tier: 4)")
