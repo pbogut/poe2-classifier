@@ -68,7 +68,7 @@ pub fn classify_using(
     parse(input)
         .into_iter()
         .map(|item| {
-            let check = equipment::inspect(&item, catalogue);
+            let check = equipment::inspect(&item, catalogue, rules.disposal.attack.as_ref());
             let decision = match &check {
                 Err((rule, reason)) => rules::Decision::review(rule, *reason),
                 Ok(gear) => rules::decide(&item, gear, rules, profile),

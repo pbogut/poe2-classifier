@@ -278,6 +278,17 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
         | "Adds # to # Lightning Damage"
         | "Adds # to # Fire Damage" => r.max_added_hit,
         "#% increased Attack Speed" => r.max_attack_speed,
+        "#% increased Physical Damage" if slot.attack_weapon() => {
+            r.attack.as_ref().map_or(0, |a| a.max_physical_percent)
+        }
+        "#% increased Elemental Damage with Attacks" if slot.attack_weapon() => r
+            .attack
+            .as_ref()
+            .map_or(0, |a| a.max_elemental_attack_percent),
+        "#% increased Critical Hit Chance" if slot.attack_weapon() => r
+            .attack
+            .as_ref()
+            .map_or(0, |a| a.max_increased_critical_percent),
         // weak_caster caps the totals for the specific weapon class.
         "#% more Spell Damage" | "#% increased Cast Speed" if slot == Slot::Caster => u16::MAX,
         "Adds # to # Cold damage to Attacks"
@@ -340,6 +351,23 @@ fn weak_caster(item: &Item, totals: &Totals, rules: &Caster) -> Option<String> {
     Some(format!("Level {level} {name}, weak caster rolls"))
 }
 
+fn attack_limit(item: &Item, slot: Slot, r: &Disposal) -> Option<u16> {
+    let Some(a) = &r.attack else {
+        return Some(r.max_attack_dps);
+    };
+    let base = Catalogue::bundled().base(item)?;
+    Some(match slot {
+        Slot::Spear => a.max_spear_dps,
+        Slot::Dagger => a.max_dagger_dps,
+        Slot::Crossbow => a.max_crossbow_dps,
+        Slot::Quarterstaff | Slot::Talisman => a.max_two_hand_melee_dps,
+        Slot::Sword | Slot::Mace | Slot::Axe if base.item_class.starts_with("Two Hand ") => {
+            a.max_two_hand_melee_dps
+        }
+        _ => r.max_attack_dps,
+    })
+}
+
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
     if gear.slot == Slot::Charm {
@@ -353,8 +381,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
     }
     let magic = item.rarity == "Magic";
     let open = gear.open_prefixes + gear.open_suffixes;
-    if (magic && gear.slot.attack_weapon() && open != 0)
-        || (!magic && open > 2)
+    if (!magic && open > 2)
         || t.get(Life) > r.max_life.into()
         || t.get(Mana) > r.max_mana.into()
         || t.get(ElementalResistance) > r.max_elemental_resistance.into()
@@ -371,10 +398,20 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         // A full magic Greatbow can have excellent speed but very little damage.
         let speed_exception = magic
             && base == "Greatbow"
+            && open == 0
+            && item.modifiers.iter().any(|m| {
+                m.kind == Kind::Prefix
+                    && m.stats
+                        .iter()
+                        .any(|s| s.template.starts_with("Adds # to # "))
+            })
             && block.kind == Kind::Suffix
             && block.stats.len() == 1
             && block.stats[0].template == "#% increased Attack Speed";
-        if speed_exception && block.stats[0].rolls[0].value <= f64::from(r.max_attack_speed) {
+        if speed_exception
+            && block.stats[0].rolls[0].value.fract() == 0.
+            && block.stats[0].rolls[0].value <= f64::from(r.max_attack_speed)
+        {
             continue;
         }
         let tier = block.tier?;
@@ -395,11 +432,25 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             return None;
         }
     }
-    if gear.slot.attack_weapon() && !crate::equipment::consistent_attack(item) {
-        return Some(Decision::review(
-            "protected.damage",
-            "Displayed damage or speed does not match local rolls",
-        ));
+    if gear.slot.attack_weapon() {
+        if !crate::equipment::consistent_attack(item) {
+            return Some(Decision::review(
+                "protected.damage",
+                "Displayed damage, critical chance or speed does not match local rolls",
+            ));
+        }
+        if r.attack
+            .as_ref()
+            .is_some_and(|a| t.get(Metric::PhysicalPercent) > f64::from(a.max_physical_percent))
+            || t.get(Metric::AttackSpeed) > 0.
+                && item
+                    .modifiers
+                    .iter()
+                    .flat_map(|m| &m.stats)
+                    .any(|s| s.template == "#% increased Critical Hit Chance")
+        {
+            return None;
+        }
     }
     if gear.slot.armour() && !crate::equipment::consistent_defences(item) {
         return Some(Decision::review(
@@ -411,9 +462,8 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         _ if gear.slot == Slot::Caster => {
             ("caster.weak", weak_caster(item, t, r.caster.as_ref()?)?)
         }
-        "Greatbow" | "Zealot Bow" | "Militant Bow" | "Recurve Bow" | "Torment Club"
-        | "Greatmace" | "Giant Maul"
-            if gear.slot.attack_weapon() && item.dps()? <= r.max_attack_dps.into() =>
+        _ if gear.slot.attack_weapon()
+            && item.dps()? <= attack_limit(item, gear.slot, r)?.into() =>
         {
             (
                 "weapon.low_dps",

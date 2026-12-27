@@ -16,9 +16,9 @@ fn copied_boots_count_eligible_tiers_with_underscored_ids() {
     assert_eq!(
         items.iter().map(|i| i.rule).collect::<Vec<_>>(),
         [
-            "protected.class",
+            "weapon.low_dps",
             "boots.open_prefix",
-            "protected.class",
+            "weapon.low_dps",
             "caster.weak"
         ]
     );

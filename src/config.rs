@@ -59,6 +59,21 @@ pub(crate) struct Disposal {
     pub max_added_hit: u16,
     pub max_attack_speed: u16,
     pub caster: Option<Caster>,
+    pub attack: Option<Attack>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Attack {
+    pub max_spear_dps: u16,
+    pub max_dagger_dps: u16,
+    pub max_crossbow_dps: u16,
+    pub max_two_hand_melee_dps: u16,
+    pub max_physical_percent: u16,
+    pub max_elemental_attack_percent: u16,
+    pub max_increased_critical_percent: u16,
+    pub max_displayed_critical_percent: u8,
+    pub max_dagger_displayed_critical_percent: u8,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +96,11 @@ pub(crate) enum Preference {
 impl Rules {
     pub fn parse(text: &str) -> Result<Self, String> {
         let r: Rules = toml::from_str(text).map_err(|e| e.to_string())?;
+        if r.disposal.attack.as_ref().is_some_and(|a| {
+            a.max_displayed_critical_percent > 100 || a.max_dagger_displayed_critical_percent > 100
+        }) {
+            return Err("displayed critical chance limits must be 0 through 100".into());
+        }
         if r.general.pair_tier == 0
             || r.general.pair_tier > r.general.triple_tier
             || r.boots.combined_speed > r.boots.speed

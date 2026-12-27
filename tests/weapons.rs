@@ -4,6 +4,174 @@ const COPIED: &str = include_str!("fixtures/copied.txt");
 const DEFAULTS: &str = include_str!("../config/rules.toml");
 
 #[test]
+fn copied_attacks_require_every_displayed_component() {
+    let dagger = COPIED.split("\n\n").next().unwrap();
+    let spear = COPIED.split("\n\n").nth(2).unwrap();
+    for (text, slot, dps, cap, below) in [
+        (dagger, "dagger", 95.2, 110, 95),
+        (spear, "spear", 157.6, 170, 157),
+    ] {
+        let results = classify(text);
+        assert_eq!(results[0].action, Action::Disenchant);
+        assert_eq!(results[0].stats.dps, Some(dps));
+        let profile =
+            Profile::parse(&format!("[[review]]\nslot='{slot}'\nminimum={{dps={dps}}}")).unwrap();
+        let data = Catalogue::bundled();
+        assert_eq!(
+            classify_using(text, data, &Rules::default(), &profile)[0].rule,
+            "profile.match"
+        );
+        let strict = Rules::parse(&DEFAULTS.replace(
+            &format!("max_{slot}_dps = {cap}"),
+            &format!("max_{slot}_dps = {below}"),
+        ))
+        .unwrap();
+        assert_eq!(
+            classify_using(text, data, &strict, &Profile::default())[0].action,
+            Action::Review
+        );
+        let socketed = text.replace("Item Level:", "Sockets: S\nItem Level:");
+        assert_eq!(classify(&socketed)[0].action, Action::Salvage);
+    }
+    for (text, from, to) in [
+        (dagger, "11-58", "11-57"),
+        (dagger, "18.45%", "18.46%"),
+        (dagger, "18.45%", "20.01%"),
+        (dagger, "3-21", "3-20"),
+        (dagger, ", 3-21 (lightning)", ""),
+        (dagger, "Electrified", "Poisoned"),
+        (dagger, "18(15-19)", "17(15-19)"),
+        (spear, "Spear Throw", "Parry"),
+        (spear, "Grants Skill: Spear Throw", ""),
+        (spear, "Critical Hit Chance: 5.00%", ""),
+        (spear, "5.00%", "5.10%"),
+        (spear, "1.60", "1.61"),
+        (spear, "2-49", "2-50"),
+        (spear, "15-23", "14-23"),
+        (spear, "Grants Skill:", "Corrupted\nGrants Skill:"),
+    ] {
+        assert_eq!(
+            classify(&text.replace(from, to))[0].action,
+            Action::Review,
+            "{from} -> {to}"
+        );
+    }
+    let mut changed = Catalogue::bundled().clone();
+    changed
+        .modifiers
+        .get_mut("SpearImplicitDisplaySpearThrow1")
+        .unwrap()
+        .text = Some("Changed".into());
+    changed
+        .modifiers
+        .get_mut("DaggerImplicitLightningDamageAndElectricImpales1")
+        .unwrap()
+        .lightning_conversion = Some(29);
+    assert_eq!(classify_with(spear, &changed)[0].rule, "protected.changed");
+    assert_eq!(classify_with(dagger, &changed)[0].action, Action::Review);
+    let quick = format!(
+        "{}\n{{ Suffix Modifier \"of Skill\" (Tier: 8) }}\n6(5-7)% increased Attack Speed",
+        dagger.replace("1.70", "1.80")
+    );
+    let result = classify(&quick);
+    assert_eq!(result[0].stats.dps, Some(100.8));
+    assert_eq!(result[0].rule, "review.unmatched");
+}
+
+#[test]
+fn displayed_and_local_critical_limits_are_independent() {
+    let dagger = COPIED.split("\n\n").next().unwrap();
+    let check = |field: &str, value: &str| {
+        let rules = Rules::parse(&DEFAULTS.replace(field, value)).unwrap();
+        classify_using(dagger, Catalogue::bundled(), &rules, &Profile::default())[0].rule
+    };
+    let displayed = "max_dagger_displayed_critical_percent = 20";
+    let increased = "max_increased_critical_percent = 26";
+    assert_eq!(
+        check(displayed, "max_dagger_displayed_critical_percent = 18"),
+        "protected.properties"
+    );
+    assert_eq!(
+        check(increased, "max_increased_critical_percent = 22"),
+        "review.unmatched"
+    );
+    assert_eq!(
+        check(increased, "max_increased_critical_percent = 23"),
+        "weapon.low_dps"
+    );
+    assert!(
+        Rules::parse(&DEFAULTS.replace(displayed, "max_dagger_displayed_critical_percent = 101"))
+            .is_err()
+    );
+}
+
+#[test]
+fn low_damage_attack_classes_can_have_one_weak_roll() {
+    for (class, base, damage, aps, crit, skill) in [
+        ("Bows", "Crude Bow", "6-9", "1.20", 5, ""),
+        ("Crossbows", "Makeshift Crossbow", "6-11", "1.60", 5, ""),
+        ("One Hand Maces", "Wooden Club", "6-10", "1.45", 5, ""),
+        ("Two Hand Maces", "Felled Greatclub", "11-15", "1.20", 5, ""),
+        ("Daggers", "Glass Shank", "4-7", "1.85", 15, ""),
+        ("Spears", "Hardwood Spear", "5-9", "1.60", 5, "Spear Throw"),
+        ("One Hand Swords", "Shortsword", "6-9", "1.55", 5, "Parry"),
+        (
+            "Two Hand Swords",
+            "Corroded Longsword",
+            "9-14",
+            "1.30",
+            5,
+            "",
+        ),
+        ("One Hand Axes", "Dull Hatchet", "4-10", "1.50", 5, ""),
+        ("Two Hand Axes", "Splitting Greataxe", "8-18", "1.20", 5, ""),
+        ("Claws", "Crude Claw", "4-10", "1.65", 5, ""),
+        ("Flails", "Splintered Flail", "6-9", "1.45", 10, ""),
+        (
+            "Quarterstaves",
+            "Wrapped Quarterstaff",
+            "7-12",
+            "1.40",
+            10,
+            "",
+        ),
+        ("Talismans", "Changeling Talisman", "8-13", "1.25", 8, ""),
+        ("Traps", "Basket Trap", "6-9", "1.80", 10, "Shrapnel Trap"),
+    ] {
+        let grant = if skill.is_empty() {
+            String::new()
+        } else {
+            format!("Grants Skill: {skill}\n")
+        };
+        let text = format!(
+            "Item Class: {class}\nRarity: Magic\n{base} of Success\n--------\nPhysical Damage: {damage}\nCritical Hit Chance: {crit}.00%\nAttacks per Second: {aps}\nItem Level: 67\n{grant}--------\n{{ Suffix Modifier \"of Success\" (Tier: 8) }}\nGain 4(4-6) Life per enemy killed"
+        );
+        let result = classify(&text);
+        assert_eq!(result[0].action, Action::Vendor, "{base}: {result:?}");
+        assert_eq!(
+            classify(&text.replace("of Success\n", "of Victory\n"))[0].action,
+            Action::Review
+        );
+    }
+}
+
+#[test]
+fn exceptional_speed_needs_a_full_low_damage_greatbow() {
+    let bow = include_str!("fixtures/real.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let speed_only = bow.replace("Crackling Greatbow", "Greatbow")
+        .replace("Lightning Damage: 1-41 (lightning)\n", "")
+        .replace("{ Prefix Modifier \"Crackling\" (Tier: 7) — Damage, Elemental, Lightning, Attack }\nAdds 1(1-2) to 41(36-52) Lightning Damage\n", "");
+    assert_eq!(classify(&speed_only)[0].rule, "review.unmatched");
+    assert_eq!(
+        classify(&bow.replace("18(17-19)", "18.1(17-19)"))[0].action,
+        Action::Review
+    );
+}
+
+#[test]
 fn ordinary_casters_require_verified_skill_and_weak_rolls() {
     let wand = COPIED.split("\n\n").nth(3).unwrap();
     assert_eq!(classify(wand)[0].action, Action::Salvage);

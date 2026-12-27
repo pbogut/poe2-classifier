@@ -1,6 +1,8 @@
+use crate::catalogue::Base;
+use crate::config::Attack;
 use crate::{Catalogue, Item, Kind};
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -8,6 +10,15 @@ pub enum Slot {
     Bow,
     Crossbow,
     Mace,
+    Dagger,
+    Spear,
+    Sword,
+    Axe,
+    Claw,
+    Flail,
+    Quarterstaff,
+    Talisman,
+    Trap,
     Caster,
     Quiver,
     Boots,
@@ -26,6 +37,15 @@ impl Slot {
             "Bow" => Self::Bow,
             "Crossbow" => Self::Crossbow,
             "One Hand Mace" | "Two Hand Mace" => Self::Mace,
+            "Dagger" => Self::Dagger,
+            "Spear" => Self::Spear,
+            "One Hand Sword" | "Two Hand Sword" => Self::Sword,
+            "One Hand Axe" | "Two Hand Axe" => Self::Axe,
+            "Claw" => Self::Claw,
+            "Flail" => Self::Flail,
+            "Warstaff" => Self::Quarterstaff,
+            "Talisman" => Self::Talisman,
+            "TrapTool" => Self::Trap,
             "Wand" | "Staff" | "Sceptre" => Self::Caster,
             "Quiver" => Self::Quiver,
             "Boots" => Self::Boots,
@@ -41,7 +61,21 @@ impl Slot {
     }
 
     pub fn attack_weapon(self) -> bool {
-        matches!(self, Self::Bow | Self::Crossbow | Self::Mace)
+        matches!(
+            self,
+            Self::Bow
+                | Self::Crossbow
+                | Self::Mace
+                | Self::Dagger
+                | Self::Spear
+                | Self::Sword
+                | Self::Axe
+                | Self::Claw
+                | Self::Flail
+                | Self::Quarterstaff
+                | Self::Talisman
+                | Self::Trap
+        )
     }
 
     pub fn armour(self) -> bool {
@@ -105,30 +139,67 @@ pub fn consistent_defences(item: &Item) -> bool {
     true
 }
 
-// Only called for disposal candidates with simple local flat damage and speed.
+// These implicits appear as a skill property instead of an implicit block.
+fn attack_skill(id: &str) -> Option<&'static str> {
+    match id {
+        "SpearImplicitDisplaySpearThrow1" => Some("Spear Throw"),
+        "SwordImplicitDisplayOffHandParry1" | "DaggerImplicitGrantsOffHandParry1" => Some("Parry"),
+        "TrapImplicitDisplayShrapnelTrap1" => Some("Shrapnel Trap"),
+        _ => None,
+    }
+}
+
+const DIRK: &str = "DaggerImplicitLightningDamageAndElectricImpales1";
+
+fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
+    let p = &base.properties;
+    let (lo, hi) = (p.physical_damage_min?, p.physical_damage_max?);
+    let mut damage = BTreeMap::new();
+    // Both components are truncated separately before applying local modifiers.
+    let mut physical = 100;
+    if base.implicits.iter().any(|id| id == DIRK) {
+        let percent = Catalogue::bundled()
+            .modifiers
+            .get(DIRK)?
+            .lightning_conversion?;
+        physical = 100u32.checked_sub(percent)?;
+        damage.insert("lightning".into(), (lo * percent / 100, hi * percent / 100));
+    }
+    damage.insert(
+        "physical".into(),
+        (lo * physical / 100, hi * physical / 100),
+    );
+    Some(damage)
+}
+
+// Only called for disposal candidates with supported local rolls.
 // The displayed DPS calculation is independent of this consistency check.
 pub fn consistent_attack(item: &Item) -> bool {
     let Some(base) = Catalogue::bundled().base(item) else {
         return false;
     };
     let p = &base.properties;
-    let (Some(min), Some(max), Some(ms)) =
-        (p.physical_damage_min, p.physical_damage_max, p.attack_time)
+    let (Some(mut damage), Some(crit), Some(ms)) =
+        (base_damage(base), p.critical_strike_chance, p.attack_time)
     else {
         return false;
     };
-    let mut physical = (f64::from(min), f64::from(max));
     let mut speed = 100.0;
-    let mut components = 1;
+    let mut physical = 100.;
+    let mut critical = 100.;
     for stat in item
         .modifiers
         .iter()
         .filter(|m| matches!(m.kind, Kind::Prefix | Kind::Suffix))
         .flat_map(|m| &m.stats)
     {
-        if stat.template == "#% increased Attack Speed" {
-            speed += stat.rolls[0].value;
-        } else if let Some(element) = stat
+        match stat.template.as_str() {
+            "#% increased Attack Speed" => speed += stat.rolls[0].value,
+            "#% increased Physical Damage" => physical += stat.rolls[0].value,
+            "#% increased Critical Hit Chance" => critical += stat.rolls[0].value,
+            _ => (),
+        }
+        if let Some(element) = stat
             .template
             .strip_prefix("Adds # to # ")
             .and_then(|s| s.strip_suffix(" Damage"))
@@ -136,30 +207,25 @@ pub fn consistent_attack(item: &Item) -> bool {
             let [a, b] = stat.rolls.as_slice() else {
                 return false;
             };
-            if element == "Physical" {
-                physical.0 += a.value;
-                physical.1 += b.value;
-            } else {
-                components += 1;
-                if !matches!(item.damage.get(&element.to_lowercase()), Some(&(lo, hi))
-                    if f64::from(lo) == a.value && f64::from(hi) == b.value)
-                {
-                    return false;
-                }
-            }
+            let range = damage.entry(element.to_lowercase()).or_default();
+            range.0 += a.value as u32;
+            range.1 += b.value as u32;
         }
     }
     let quality = 100.0 + f64::from(item.quality.unwrap_or(0));
-    let expected = (
-        (physical.0 * quality / 100.).round() as u32,
-        (physical.1 * quality / 100.).round() as u32,
-    );
-    item.damage.len() == components
-        && item.damage.get("physical") == Some(&expected)
+    let scale = |n: u32| (f64::from(n) * physical * quality / 10_000.).round() as u32;
+    let range = damage.get_mut("physical").unwrap();
+    *range = (scale(range.0), scale(range.1));
+    item.damage == damage
+        && item.critical_chance == Some((f64::from(crit) * critical / 100.).round() / 100.)
         && item.aps_hundredths == Some((1000. * speed / f64::from(ms)).round() as u32)
 }
 
-pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protection<'a>> {
+pub fn inspect<'a>(
+    item: &'a Item,
+    data: &Catalogue,
+    attack: Option<&Attack>,
+) -> Result<Equipment, Protection<'a>> {
     if matches!(item.class.as_str(), "Jewel" | "Jewels") {
         return Err(("protected.jewel", "Jewels need individual evaluation"));
     }
@@ -195,20 +261,17 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
     if !(65..=70).contains(&level) || base.drop_level > u16::from(level) {
         return Err(("protected.level", "Outside supported item levels"));
     }
-    if item
-        .base
-        .as_deref()
-        .is_some_and(|s| s.starts_with("Runeforged ") || s.starts_with("Runemastered "))
-        || base.tags.iter().any(|tag| {
-            matches!(
-                tag.as_str(),
-                "not_for_sale" | "demigods" | "hand_wraps" | "str_dex_int_armour"
-            )
-        })
-        || base
-            .implicits
-            .iter()
-            .any(|id| id.contains("PrefixSuffixAllowed"))
+    if item.base.as_deref().is_some_and(|s| {
+        s.starts_with("Runeforged ") || s.starts_with("Runemastered ") || s.starts_with("[DNT")
+    }) || base.tags.iter().any(|tag| {
+        matches!(
+            tag.as_str(),
+            "not_for_sale" | "demigods" | "hand_wraps" | "str_dex_int_armour"
+        )
+    }) || base
+        .implicits
+        .iter()
+        .any(|id| id.contains("PrefixSuffixAllowed"))
     {
         return Err(("protected.special", "Special base or affix limits"));
     }
@@ -226,10 +289,26 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
     {
         return Err(("protected.properties", "Unexpected equipment properties"));
     }
-    if item.critical_chance.is_some_and(|chance| chance > 10.) {
+    let max_critical = match attack {
+        Some(a) if slot == Slot::Dagger => a.max_dagger_displayed_critical_percent,
+        Some(a) => a.max_displayed_critical_percent,
+        None => 10,
+    };
+    if item
+        .critical_chance
+        .is_some_and(|chance| chance > f64::from(max_critical))
+    {
         return Err(("protected.properties", "High critical hit chance"));
     }
-    if item.granted_skill.is_some() && slot != Slot::Caster {
+    let mut implicits = base.implicits.iter();
+    let expected_skill = base.implicits.first().and_then(|id| attack_skill(id));
+    if expected_skill.is_some() {
+        let id = implicits.next().unwrap();
+        if data.modifiers.get(id) != bundled.modifiers.get(id) {
+            return Err(CHANGED);
+        }
+    }
+    if slot != Slot::Caster && item.granted_skill.as_deref() != expected_skill {
         return Err(("protected.skills", "Granted skill needs review"));
     }
     for (name, &rating) in &item.defences {
@@ -264,8 +343,17 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
     }
     if slot.attack_weapon() {
         let p = &base.properties;
-        if !matches!((item.damage.get("physical"), p.physical_damage_min, p.physical_damage_max),
-            (Some(&(lo, hi)), Some(min), Some(max)) if lo >= min && hi >= max && min > 0)
+        if base.skill.is_some()
+            || !base.tags.iter().any(|t| t == "weapon")
+            || base.implicits.iter().any(|id| {
+                attack_skill(id).is_none()
+                    && !matches!(id.as_str(), "BowImplicitMaximumQualityReducedRange1" | DIRK)
+            })
+        {
+            return Err(("protected.implicit", "Special weapon base or implicit"));
+        }
+        if !matches!((item.damage.get("physical"), base_damage(base)),
+            (Some(&(lo, hi)), Some(damage)) if lo >= damage["physical"].0 && hi >= damage["physical"].1 && damage["physical"].0 > 0)
             || !matches!((item.aps_hundredths, p.attack_time),
                 (Some(aps), Some(ms)) if ms > 0 && (aps + 1) as u64 * u64::from(ms) >= 100_000)
         {
@@ -276,7 +364,6 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
         }
     }
     let mut groups = HashSet::new();
-    let mut implicits = base.implicits.iter();
     for block in &item.modifiers {
         if block.tier.is_some_and(|tier| tier > 20)
             || block

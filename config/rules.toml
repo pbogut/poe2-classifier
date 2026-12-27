@@ -43,3 +43,16 @@ max_wand_more_spell_percent = 26
 max_wand_cast_speed = 12
 max_staff_more_spell_percent = 37
 max_staff_cast_speed = 18
+
+# These replace max_attack_dps for the named classes.
+[disposal.attack]
+max_spear_dps = 170
+max_dagger_dps = 110
+max_crossbow_dps = 150
+max_two_hand_melee_dps = 170
+max_physical_percent = 64
+max_elemental_attack_percent = 52
+# Relative local bonus versus final displayed critical hit chance.
+max_increased_critical_percent = 26
+max_displayed_critical_percent = 10
+max_dagger_displayed_critical_percent = 20

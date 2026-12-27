@@ -59,9 +59,10 @@ All-elemental resistance contributes to fire, cold and lightning. Chaos stays se
 
 The parser accepts `(unmet)` in requirements and `Grants Skill:` with or without a level. An unmet requirement says something about the character who copied the item and has no effect on its recommendation. Unexpected skills and explicit skill level bonuses stay in review.
 
-Disposal requires an ordinary item at level **65 through 70**. A single verified weak affix can qualify on magic armour, jewellery, wands or staves when the affixes explain the full item name. Rares require at least four affixes.
+Disposal requires an ordinary item at level **65 through 70**. A single verified weak affix can qualify on magic equipment when the affixes explain the full item name. Rares require at least four affixes. The parser bounds requirements to levels 1 through 100 and attributes 1 through 999. It does not verify each requirement against the base.
 
-- Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix. Displayed critical chance above 10% goes to review. The parser bounds requirements to levels 1 through 100 and attributes 1 through 999. It does not verify each requirement against the base.
+- Attack weapons with weak rolls and low raw DPS. The default ceiling is 100 for bows, traps and ordinary one-handed weapons. `[disposal.attack]` overrides it for daggers (110), crossbows (150), spears and two-handed melee weapons (170). Removing this section restores the shared ceiling and keeps percentage damage and critical chance rolls for review.
+- Attack weapons must match the displayed damage components, attack speed and critical chance. The classifier recognises basic Spear Throw, Parry and Shrapnel Trap grants, the Charged Dirk's lightning conversion and the Greatbow implicit. Other weapon implicits, extra skills and local critical chance paired with attack speed go to review. The default displayed critical chance limit is 10%, or 20% for daggers. `max_increased_critical_percent` separately caps the local bonus at 26%. A full magic Greatbow can qualify with strong attack speed and a weak flat damage prefix.
 - Wands and staves with a tagged built-in skill that matches the catalogue and no additional implicit. The default `[disposal.caster]` limits are skill level 15, 26% more spell damage and 12% cast speed on wands, or 37% and 18% on staves. Spell damage together with cast speed always gets review. The classifier checks the skill name and level range, without inferring an exact skill level from item level. Omit this section to keep all caster weapons for review.
 - Ordinary boots, helmets, gloves and body armour with one or two defences, no implicit and no movement speed. Every displayed defence must agree with the base, local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
 - The rings and amulets listed in [`low_value`](src/rules.rs), including weak flat attack damage rolls up to 15.
@@ -81,7 +82,7 @@ slot = "ring"
 minimum = { life = 1, fire_resistance = 1, lightning_resistance = 17 }
 ```
 
-See [the example profile](examples/profile.toml). Slots are `bow`, `crossbow`, `mace`, `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet`, `belt` and `charm`. Minimums accept positive numbers:
+See [the example profile](examples/profile.toml). Attack weapon slots are `bow`, `crossbow`, `mace`, `dagger`, `spear`, `sword`, `axe`, `claw`, `flail`, `quarterstaff`, `talisman` and `trap`. Other slots are `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet`, `belt` and `charm`. Minimums accept positive numbers:
 
 - `life`, `mana`, `strength`, `dexterity`, `intelligence`
 - `fire_resistance`, `cold_resistance`, `lightning_resistance`, `elemental_resistance`, `chaos_resistance`
