@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Default)]
 pub struct Item {
+    /// Original lines consumed for this item, excluding surrounding prose.
+    pub text: String,
     pub class: String,
     pub rarity: String,
     pub name: String,
@@ -273,7 +275,8 @@ pub(crate) fn special_state(text: &str) -> bool {
     })
 }
 
-fn parse_one(lines: &[&str], offset: usize) -> Item {
+fn parse_one(raw: &[&str], offset: usize) -> Item {
+    let lines: Vec<_> = raw.iter().map(|line| line.trim()).collect();
     let class = lines[0].trim_start_matches("Item Class:").trim();
     // Only trim a separate prose paragraph after the last item-like line.
     let first_gap = lines
@@ -317,6 +320,8 @@ fn parse_one(lines: &[&str], offset: usize) -> Item {
         .unwrap_or(lines.len());
     let names = lines.get(2..end).unwrap_or_default();
     let mut item = Item {
+        // Line numbers include gaps. Preserve the original spacing and CRLF for replay.
+        text: raw[..lines.last().unwrap().number - offset].concat(),
         class: class.into(),
         rarity: rarity.into(),
         name: names.first().map_or(class, |s| s.text).into(),
@@ -351,13 +356,12 @@ fn parse_one(lines: &[&str], offset: usize) -> Item {
 pub fn parse(input: &str) -> Vec<Item> {
     let lines: Vec<_> = input
         .trim_start_matches('\u{feff}')
-        .lines()
-        .map(str::trim)
+        .split_inclusive('\n')
         .collect();
     let mut items = Vec::new();
     let mut start = None;
     for (i, line) in lines.iter().enumerate() {
-        if line.starts_with("Item Class:") {
+        if line.trim_start().starts_with("Item Class:") {
             if let Some(from) = start {
                 items.push(parse_one(&lines[from..i], from));
             }

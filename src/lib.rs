@@ -65,13 +65,23 @@ pub fn classify_using(
     rules: &Rules,
     profile: &Profile,
 ) -> Vec<Classification> {
-    parse(input)
-        .into_iter()
+    classify_items(&parse(input), catalogue, rules, profile)
+}
+
+/// Return one decision per parsed item, in input order.
+pub fn classify_items(
+    items: &[Item],
+    catalogue: &Catalogue,
+    rules: &Rules,
+    profile: &Profile,
+) -> Vec<Classification> {
+    items
+        .iter()
         .map(|item| {
-            let check = equipment::inspect(&item, catalogue, rules.disposal.attack.as_ref());
+            let check = equipment::inspect(item, catalogue, rules.disposal.attack.as_ref());
             let decision = match &check {
                 Err((rule, reason)) => rules::Decision::review(rule, *reason),
-                Ok(gear) => rules::decide(&item, gear, rules, profile),
+                Ok(gear) => rules::decide(item, gear, rules, profile),
             };
             Classification {
                 stats: Stats {
@@ -81,8 +91,8 @@ pub fn classify_using(
                     open_prefixes: check.as_ref().ok().map(|g| g.open_prefixes),
                     open_suffixes: check.as_ref().ok().map(|g| g.open_suffixes),
                 },
-                name: item.name,
-                base: item.base,
+                name: item.name.clone(),
+                base: item.base.clone(),
                 action: decision.action,
                 rule: decision.rule,
                 reasons: decision.reasons,

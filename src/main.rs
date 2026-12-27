@@ -1,3 +1,4 @@
+mod history;
 mod update;
 
 use clap::Parser;
@@ -15,6 +16,9 @@ struct Cli {
     /// Emit one JSON array, including for a single item.
     #[arg(long)]
     json: bool,
+    /// Skip the local decision log for this invocation.
+    #[arg(long)]
+    no_history: bool,
     /// External TOML profile with additional review criteria.
     #[arg(long)]
     profile: Option<PathBuf>,
@@ -43,11 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         update::version(&data, source);
         return Ok(());
     }
-    let profile = match cli.profile {
+    let profile = match &cli.profile {
         Some(path) => Profile::parse(&std::fs::read_to_string(path)?)?,
         None => Profile::default(),
     };
-    let rules = match cli.rules {
+    let rules = match &cli.rules {
         Some(path) => Rules::parse(&std::fs::read_to_string(path)?)?,
         None => Rules::default(),
     };
@@ -59,7 +63,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             text
         }
     };
-    let results = poe2_classifier::classify_using(&input, &data, &rules, &profile);
+    let items = poe2_classifier::parse(&input);
+    let results = poe2_classifier::classify_items(&items, &data, &rules, &profile);
+    if !cli.no_history
+        && !items.is_empty()
+        && let Err(error) = history::append(
+            &items,
+            &results,
+            &data,
+            cli.profile.as_deref(),
+            cli.rules.as_deref(),
+        )
+    {
+        eprintln!("Could not save classifier history: {error}");
+    }
     let mut out = io::stdout().lock();
     if cli.json {
         serde_json::to_writer(&mut out, &results)?;

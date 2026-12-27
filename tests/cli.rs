@@ -6,14 +6,16 @@ const REAL: &str = include_str!("fixtures/real.txt");
 
 fn command() -> Command {
     let mut cmd = Command::new(BIN);
-    cmd.env_remove("XDG_DATA_HOME").env_remove("HOME");
+    cmd.env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("HOME");
     cmd
 }
 
 #[test]
 fn text_and_stdin_produce_the_same_array() {
     let mut child = command()
-        .arg("--json")
+        .args(["--no-history", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -60,7 +62,10 @@ fn incomplete_items_report_the_first_problem_in_the_original_batch() {
         if json {
             cmd.arg("--json");
         }
-        let output = cmd.args(["--text", &batch]).output().unwrap();
+        let output = cmd
+            .args(["--no-history", "--text", &batch])
+            .output()
+            .unwrap();
         assert!(output.status.success() && output.stderr.is_empty());
         if json {
             let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();

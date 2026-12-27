@@ -43,6 +43,12 @@ Branch on `action` and `rule`. Reason wording can change. `base`, DPS and availa
 
 For `protected.incomplete`, the reason identifies the first parsing problem. If a line caused it, the reason quotes that line and gives its number in the full input, counting from 1. Missing fields are named directly.
 
+## Decision history
+
+The CLI appends one JSON line per item to `$XDG_STATE_HOME/poe2-classifier/history.jsonl`, defaulting to `~/.local/state/poe2-classifier/history.jsonl`. It keeps all four actions, repeated copies and malformed items with a header. Each line contains the item text, decision, Unix timestamp in seconds, package version, catalogue update time, and paths to any custom profile and rules. The log stays local. On Linux the CLI creates the directory and file with access restricted to your account.
+
+Use `--no-history` for test runs or private input. Only pass item descriptions. Text inside an item block, including unrecognised lines, can be stored. If logging fails the CLI warns on stderr and still prints its recommendations. History grows until you move or remove the file.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.

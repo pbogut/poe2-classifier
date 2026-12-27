@@ -27,6 +27,18 @@ fn copied_equipment_handles_unmet_requirements_skills_and_elemental_damage() {
 }
 
 #[test]
+fn original_text_preserves_item_lines_only() {
+    let first =
+        "  Item Class: Rings\r\nRarity: Magic\r\n\r\nTest Ring  \r\n--------\r\nItem Level: 34\r\n";
+    let last = "Item Class: Boots\nRarity:\n";
+    let input = format!("\u{feff}prose\n{first}\r\n{last}\ntrailing prose\n");
+    let items = parse(&input);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].text, first);
+    assert_eq!(items[1].text, last);
+}
+
+#[test]
 fn advanced_batch() {
     let text = format!("Before\n{REAL}\nAfter")
         .replace("--------", "--------\n--------")
