@@ -1,0 +1,87 @@
+use regex::Regex;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Prefix,
+    Suffix,
+    Implicit,
+    Rune,
+}
+
+#[derive(Debug)]
+pub struct Modifier {
+    pub kind: Kind,
+    pub name: String,
+    pub tier: Option<u8>,
+    pub tags: Vec<String>,
+    pub stats: Vec<Stat>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Roll {
+    pub value: f64,
+    pub range: Option<(f64, f64)>,
+}
+
+#[derive(Debug)]
+pub struct Stat {
+    pub template: String,
+    pub rolls: Vec<Roll>,
+}
+
+impl Stat {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"([+-]?\d+(?:\.\d+)?)(?:\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\))?")
+                .unwrap()
+        });
+        let mut rolls = Vec::new();
+        for captures in NUMBER.captures_iter(text) {
+            let value: f64 = captures[1].parse().ok()?;
+            if !value.is_finite() {
+                return None;
+            }
+            let range = if captures.get(2).is_some() {
+                let min: f64 = captures[2].parse().ok()?;
+                let max: f64 = captures[3].parse().ok()?;
+                if !min.is_finite() || !max.is_finite() || !(min..=max).contains(&value) {
+                    return None;
+                }
+                Some((min, max))
+            } else {
+                None
+            };
+            rolls.push(Roll { value, range });
+        }
+        Some(Self {
+            template: NUMBER.replace_all(text, "#").into_owned(),
+            rolls,
+        })
+    }
+}
+
+impl Modifier {
+    pub(crate) fn header(line: &str) -> Option<Self> {
+        static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"^\{\s*(Prefix|Suffix|Implicit|Rune) Modifier(?: "([^"]+)")?(?: \(Tier: ([1-9][0-9]?)\))?(?: [—–-] ([\w ,]+))?\s*\}$"#).unwrap()
+        });
+        let fields = HEADER.captures(line)?;
+        let kind = match &fields[1] {
+            "Prefix" => Kind::Prefix,
+            "Suffix" => Kind::Suffix,
+            "Implicit" => Kind::Implicit,
+            "Rune" => Kind::Rune,
+            _ => return None,
+        };
+        Some(Self {
+            kind,
+            name: fields.get(2).map_or("", |v| v.as_str()).to_owned(),
+            tier: fields.get(3).and_then(|v| v.as_str().parse().ok()),
+            tags: fields.get(4).map_or_else(Vec::new, |v| {
+                v.as_str().split(',').map(|s| s.trim().to_owned()).collect()
+            }),
+            stats: vec![],
+        })
+    }
+}

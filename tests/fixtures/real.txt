@@ -1,0 +1,33 @@
+Item Class: Bows
+Rarity: Magic
+Crackling Greatbow of Acclaim
+--------
+Physical Damage: 33-68
+Lightning Damage: 1-41 (lightning)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.30 (augmented)
+--------
+Requires: Level 58, 66 Str, 66 Dex
+--------
+Item Level: 65
+--------
+{ Implicit Modifier }
++20% to Maximum Quality
+50% reduced Projectile Range
+--------
+{ Prefix Modifier "Crackling" (Tier: 7) — Damage, Elemental, Lightning, Attack }
+Adds 1(1-2) to 41(36-52) Lightning Damage
+{ Suffix Modifier "of Acclaim" (Tier: 1) — Attack, Speed }
+18(17-19)% increased Attack Speed
+
+Item Class: Tablet
+Rarity: Normal
+Temple Tablet
+--------
+Item Level: 65
+--------
+{ Implicit Modifier }
+Adds Vaal Beacons to a Map
+10 uses remaining
+--------
+Can be used in a personal Map Device to add modifiers to a Map.

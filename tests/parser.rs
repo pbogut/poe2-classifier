@@ -1,0 +1,95 @@
+use poe2_classifier::{Kind, Roll, parse};
+
+const REAL: &str = include_str!("fixtures/real.txt");
+
+#[test]
+fn advanced_batch() {
+    let text = format!("Before\n{REAL}\nAfter")
+        .replace("--------", "--------\n--------")
+        .replace('\n', "\r\n");
+    let batch = parse(&text);
+    assert_eq!(batch.len(), 2);
+    let bow = &batch[0];
+    assert_eq!(bow.issue, None);
+    assert_eq!(bow.base.as_deref(), Some("Greatbow"));
+    assert_eq!(bow.level, Some(65));
+    assert_eq!(bow.quality, None);
+    assert_eq!(bow.dps(), Some(92.95));
+    assert_eq!(bow.count(Kind::Prefix), 1);
+    assert_eq!(bow.count(Kind::Suffix), 1);
+    assert_eq!(bow.modifiers[1].tier, Some(7));
+    assert_eq!(bow.modifiers[1].tags[2], "Lightning");
+    let stat = &bow.modifiers[1].stats[0];
+    assert_eq!(stat.template, "Adds # to # Lightning Damage");
+    assert_eq!(stat.rolls[0].value, 1.);
+    assert_eq!(
+        stat.rolls[1],
+        Roll {
+            value: 41.,
+            range: Some((36., 52.))
+        }
+    );
+    assert_eq!(batch[1].name, "Temple Tablet");
+}
+
+#[test]
+fn hybrid_and_rune_affixes() {
+    let items = parse(
+        "Item Class: Boots
+Rarity: Rare
+Test Pair
+Leatherplate Boots
+--------
+Quality: +10% (augmented)
+Sockets: S S
+Item Level: 67
+--------
+{ Rune Modifier }
++34(31-35)% to Fire Resistance
+--------
+{ Prefix Modifier \"Hybrid\" (Tier: 2) }
++20 to maximum Life
+-2.5(-3.2--1.5) Life per second",
+    );
+    let item = &items[0];
+    assert_eq!(item.issue, None);
+    assert_eq!(item.count(Kind::Prefix), 1);
+    assert_eq!(item.count(Kind::Suffix), 0);
+    assert_eq!(item.modifiers[1].stats.len(), 2);
+    assert_eq!(item.modifiers[0].stats[0].rolls[0].value, 34.);
+    assert_eq!(item.modifiers[1].stats[1].rolls[0].value, -2.5);
+    assert_eq!(item.sockets, Some(2));
+    assert_eq!(item.quality, Some(10));
+}
+
+#[test]
+fn malformed_fields_do_not_disappear() {
+    for (from, to) in [
+        ("Item Level: 65", ""),
+        ("1.30", "1.3085"),
+        ("41(36-52)", "53(36-52)"),
+        ("33-68", "68-33"),
+        ("Tier: 7", "Tier: ?"),
+        ("Quality\n", "Quality\n--------\nCorrupted\n"),
+    ] {
+        assert!(parse(&REAL.replace(from, to))[0].issue.is_some(), "{to}");
+    }
+    assert!(parse("hello world").is_empty());
+    let bad = parse(&REAL.replace("41(36-52)", "53(36-52)"));
+    assert_eq!(bad[0].base.as_deref(), Some("Greatbow"));
+    assert_eq!(bad[0].count(Kind::Suffix), 1);
+}
+
+#[test]
+fn blank_lines_and_surrounding_text() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    let text = format!(
+        "intro\n{}\n\nIs this worth 2 ex?\nNote: I paid 2 ex.",
+        bow.replace("--------", "\n--------\n")
+    );
+    let parsed = parse(&text);
+    assert_eq!(parsed[0].issue, None);
+    assert_eq!(parsed[0].modifiers[2].stats.len(), 1);
+    let special = parse(&format!("{bow}\n\n--------\nCorrupted"));
+    assert!(special[0].issue.is_some());
+}
