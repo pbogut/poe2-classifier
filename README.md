@@ -96,7 +96,16 @@ A single verified weak affix can qualify on magic equipment when the affixes exp
 - The rings and amulets listed in [`low_value`](src/rules.rs), including weak flat attack damage rolls up to 15.
 - Magic immunity charms for bleeding, freeze, shock, ignite, poison or stun. The trigger, displayed duration and charges must agree with the base and rolls. The classifier protects extra uses, T1 duration, strong suffixes and unsupported effects. A duration bonus up to 25% can qualify with an open suffix. Above 25%, disposal requires a T5 or weaker suffix and just one use per refill.
 
-The [rules](src/rules.rs) check every explicit stat. Normally each affix must be T4 or weaker and pass the roll limits. With `allow_moderate_secondary`, one rare affix may instead be a moderate attribute, accuracy, stun threshold, regeneration or recharge roll, or a T2 or weaker on-kill or reduced ailment duration roll within its cap. Two such exceptions force review. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
+The [rules](src/rules.rs) check every explicit stat. Normally each affix must be T4 or weaker and pass the roll limits. With `allow_moderate_secondary`, one rare affix may instead be a moderate attribute, accuracy, stun threshold, regeneration or recharge roll, or a T2 or weaker on-kill or reduced ailment duration roll within its cap. Two such exceptions force review.
+
+The defaults also screen items with isolated useful rolls. Profile matches and general review rules still take priority.
+
+- `[disposal.isolated]` lets ordinary rare armour through with up to 129 life **or** 100 mana above the usual weak limits, alongside up to 34% total elemental resistance and at most 30% per element. If life and mana both stay within the weak limits, it allows up to 59% total elemental resistance. T1 life or mana and T1 or T2 resistances stay in review. Other stats, including local defences and added attack damage, must still pass their checks. Omit this section to restore the usual limits.
+- `allow_utility_rolls` accepts verified light radius, up to 40 accuracy, reduced attribute requirements and physical leech even at high tiers. Set it to `false` or omit it to disable this exception.
+
+For example, [Gloom Urge](tests/fixtures/armour.txt) has 124 life, 32% total elemental resistance and no movement speed. It gets `DISENCHANT`. Pain Halo has a strong armour roll alongside resistance, and Apocalypse Paw combines life with T2 added lightning damage. Both get `REVIEW` even without a profile.
+
+A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
 Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, sceptres, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume.
 

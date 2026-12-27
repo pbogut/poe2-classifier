@@ -57,6 +57,9 @@ pub(crate) struct Disposal {
     pub prefer_salvage: bool,
     #[serde(default)]
     pub allow_moderate_secondary: bool,
+    #[serde(default)]
+    pub allow_utility_rolls: bool,
+    pub isolated: Option<Isolated>,
     pub max_charm_duration_percent: Option<u16>,
     pub max_attack_dps: u16,
     pub max_life: u16,
@@ -69,6 +72,15 @@ pub(crate) struct Disposal {
     pub max_attack_speed: u16,
     pub caster: Option<Caster>,
     pub attack: Option<Attack>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Isolated {
+    pub max_life: u16,
+    pub max_mana: u16,
+    pub max_resistance: u16,
+    pub supporting_resistance: u16,
 }
 
 #[derive(Deserialize)]

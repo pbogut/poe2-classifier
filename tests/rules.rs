@@ -7,11 +7,75 @@ const RING: &str = include_str!("fixtures/weak-ring.txt");
 const GLOVES: &str = include_str!("fixtures/weak-gloves.txt");
 const PROFILE: &str = include_str!("../examples/profile.toml");
 const DEFAULTS: &str = include_str!("../config/rules.toml");
+const ARMOUR: &str = include_str!("fixtures/armour.txt");
 
 fn one(text: &str) -> Classification {
     let mut batch = classify(text);
     assert_eq!(batch.len(), 1);
     batch.remove(0)
+}
+
+#[test]
+fn isolated_rolls_preserve_useful_combinations_and_profile_matches() {
+    let items = classify(ARMOUR);
+    for (item, name, reason) in [
+        (&items[0], "Pain Halo", "74% increased Armour"),
+        (&items[1], "Apocalypse Paw", "Lightning damage to Attacks"),
+    ] {
+        assert_eq!(item.name, name);
+        assert_eq!(item.action, Action::Review);
+        assert!(item.reasons[0].contains(reason), "{item:?}");
+    }
+    for item in &items[2..] {
+        assert_eq!(item.action, Action::Disenchant, "{item:?}");
+        assert_eq!(item.rule, "armour.isolated");
+    }
+    let profile = Profile::parse("[[review]]\nslot='gloves'\nminimum={life=78}").unwrap();
+    let items = classify_using(ARMOUR, Catalogue::bundled(), &Rules::default(), &profile);
+    assert_eq!(items[2].name, "Spirit Hand");
+    assert_eq!(items[2].rule, "profile.match");
+    assert_eq!(items[3].action, Action::Disenchant);
+}
+
+#[test]
+fn isolated_rolls_require_other_weak_stats_and_consistent_properties() {
+    let gloves = ARMOUR.split("\n\n").nth(2).unwrap();
+    let boots = ARMOUR
+        .split("\n\n")
+        .last()
+        .unwrap()
+        .replace("+124(", "+129(")
+        .replace("+13(", "+15(");
+    assert_eq!(one(&boots).action, Action::Disenchant);
+    assert_eq!(
+        one(&boots.replace("Armour:", "Sockets: S\nArmour:")).action,
+        Action::Salvage
+    );
+    for changed in [
+        boots.replace("+129(", "+130("),
+        boots.replace("+19(", "+20("),
+        boots.replace("+37(", "+40("),
+        boots.replace("Evasion Rating: 35", "Evasion Rating: 36"),
+        boots.replace("of Stone Skin", "Unknown"),
+        gloves.replace("8.59(", "8.591("),
+        gloves.replace("9.6(", "10("),
+    ] {
+        assert_eq!(one(&changed).action, Action::Review, "{changed}");
+    }
+    for text in [
+        DEFAULTS.replace("allow_utility_rolls = true", "allow_utility_rolls = false"),
+        DEFAULTS
+            .split("[disposal.isolated]")
+            .next()
+            .unwrap()
+            .to_string(),
+    ] {
+        let rules = Rules::parse(&text).unwrap();
+        assert_eq!(
+            classify_using(gloves, Catalogue::bundled(), &rules, &Profile::default())[0].action,
+            Action::Review
+        );
+    }
 }
 
 fn boots(modifiers: &str) -> Classification {

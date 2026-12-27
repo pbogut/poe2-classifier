@@ -266,7 +266,23 @@ enum Strength {
     Protected,
 }
 
-fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
+fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal, isolated: bool) -> Strength {
+    let template = stat.template.as_str();
+    if r.allow_utility_rolls
+        && matches!(
+            template,
+            "Leeches #% of Physical Damage as Life"
+                | "Leeches #% of Physical Damage as Mana"
+                | "Leech #% of Physical Attack Damage as Life"
+                | "Leech #% of Physical Attack Damage as Mana"
+        )
+        && stat
+            .rolls
+            .iter()
+            .all(|v| (v.value * 100.).round() / 100. == v.value)
+    {
+        return Strength::Weak;
+    }
     if !stat.valid_disposal_rolls() {
         return Strength::Protected;
     }
@@ -284,7 +300,21 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
             Strength::Protected
         }
     };
-    let cap = match stat.template.as_str() {
+    let cap = match template {
+        // The item-level check already bounded these totals together.
+        "# to maximum Life" | "# to maximum Mana" if isolated && tier >= 2 => {
+            return Strength::Weak;
+        }
+        "#% to Fire Resistance" | "#% to Cold Resistance" | "#% to Lightning Resistance"
+            if isolated && tier >= 3 =>
+        {
+            return Strength::Weak;
+        }
+        "#% reduced Attribute Requirements" | "#% increased Light Radius"
+            if r.allow_utility_rolls =>
+        {
+            return Strength::Weak;
+        }
         "# to maximum Life" => r.max_life,
         "# to maximum Mana" => r.max_mana,
         "# to Strength" | "# to Intelligence" | "# to Dexterity" => {
@@ -317,6 +347,7 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
         | "Adds # to # Fire damage to Attacks"
         | "Adds # to # Lightning damage to Attacks"
         | "Adds # to # Physical Damage to Attacks" => r.max_added_hit.min(15),
+        "# to Accuracy Rating" if r.allow_utility_rolls && within(40) => return Strength::Weak,
         "# to Accuracy Rating" | "# to Stun Threshold" => return secondary(170, 250, 3),
         "# Life Regeneration per second" => return secondary(13, 18, 3),
         "#% reduced Attribute Requirements" | "#% increased Light Radius" => 55,
@@ -391,6 +422,32 @@ fn attack_limit(item: &Item, slot: Slot, r: &Disposal) -> Option<u16> {
     })
 }
 
+fn isolated_armour(t: &Totals, r: &Disposal) -> bool {
+    use Metric::*;
+    let Some(caps) = &r.isolated else {
+        return false;
+    };
+    let life = t.get(Life);
+    let mana = t.get(Mana);
+    let res = t.get(ElementalResistance);
+    if life > caps.max_life.into()
+        || mana > caps.max_mana.into()
+        || res > caps.max_resistance.into()
+    {
+        return false;
+    }
+    match (life > r.max_life.into(), mana > r.max_mana.into()) {
+        (true, true) => false,
+        (false, false) => res > r.max_elemental_resistance.into(),
+        _ => {
+            res <= caps.supporting_resistance.into()
+                && [FireResistance, ColdResistance, LightningResistance]
+                    .iter()
+                    .all(|&key| t.get(key) <= 30.)
+        }
+    }
+}
+
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
     if gear.slot == Slot::Charm {
@@ -410,13 +467,16 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             "Fewer than four explicit affixes on a rare item",
         ));
     }
-    for (metric, limit) in [
-        (Life, r.max_life),
-        (Mana, r.max_mana),
-        (ElementalResistance, r.max_elemental_resistance),
-    ] {
-        if let Some(review) = t.above_limit(metric, limit) {
-            return Some(review);
+    let isolated = !magic && gear.slot.armour() && isolated_armour(t, r);
+    if !isolated {
+        for (metric, limit) in [
+            (Life, r.max_life),
+            (Mana, r.max_mana),
+            (ElementalResistance, r.max_elemental_resistance),
+        ] {
+            if let Some(review) = t.above_limit(metric, limit) {
+                return Some(review);
+            }
         }
     }
     let base = item.base.as_deref()?;
@@ -449,7 +509,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         let (strength, stat) = block
             .stats
             .iter()
-            .map(|s| (strength(s, tier, gear.slot, r), s))
+            .map(|s| (strength(s, tier, gear.slot, r, isolated), s))
             .max_by_key(|(strength, _)| *strength)?;
         match strength {
             Strength::Weak => (),
@@ -519,6 +579,18 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             )
         }
         _ if gear.slot.armour() => {
+            if isolated {
+                return Some(disposal(
+                    item,
+                    gear,
+                    r,
+                    "armour.isolated",
+                    format!(
+                        "{}, no other strong rolls",
+                        t.describe([Life, Mana, ElementalResistance])
+                    ),
+                ));
+            }
             let tiers = item
                 .modifiers
                 .iter()

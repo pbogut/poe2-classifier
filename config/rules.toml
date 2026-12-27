@@ -25,6 +25,8 @@ magic = "VENDOR"
 rare = "DISENCHANT"
 prefer_salvage = true
 allow_moderate_secondary = true
+# Treat verified requirements, light radius and physical leech as utility.
+allow_utility_rolls = true
 # A lower limit keeps more duration charms. Omit to keep all charms.
 max_charm_duration_percent = 35
 # Upper bounds for weak rolls. Rare gear can have one moderate secondary roll.
@@ -32,11 +34,19 @@ max_attack_dps = 100
 max_life = 39
 max_elemental_resistance = 25
 max_mana = 39
-max_attribute = 15
+max_attribute = 16
 max_flat_defence = 50
 max_defence_percent = 30
 max_added_hit = 52
 max_attack_speed = 19
+
+# Rare armour can have one useful group above the ordinary weak limits.
+# Omit this section for strict per-roll checks.
+[disposal.isolated]
+max_life = 129
+max_mana = 100
+max_resistance = 59
+supporting_resistance = 34
 
 # Omit this section to review all caster weapons.
 [disposal.caster]
