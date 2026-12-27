@@ -35,3 +35,11 @@ max_flat_defence = 50
 max_defence_percent = 30
 max_added_hit = 52
 max_attack_speed = 19
+
+# Omit this section to review all caster weapons.
+[disposal.caster]
+max_skill_level = 15
+max_wand_more_spell_percent = 26
+max_wand_cast_speed = 12
+max_staff_more_spell_percent = 37
+max_staff_cast_speed = 18

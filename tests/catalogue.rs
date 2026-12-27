@@ -19,10 +19,11 @@ fn copied_boots_count_eligible_tiers_with_underscored_ids() {
             "protected.class",
             "boots.open_prefix",
             "protected.class",
-            "review.unmatched"
+            "caster.weak"
         ]
     );
-    assert!(items.iter().all(|i| i.action == Action::Review));
+    assert_eq!(items[1].action, Action::Review);
+    assert_eq!(items[3].action, Action::Salvage);
     assert_eq!(items[1].stats.open_prefixes, Some(1));
     assert_eq!(items[1].stats.open_suffixes, Some(0));
 

@@ -1,4 +1,4 @@
-use crate::config::{Boots, Disposal, General, Metric, Preference};
+use crate::config::{Boots, Caster, Disposal, General, Metric, Preference};
 use crate::equipment::{Equipment, Slot};
 use crate::{Action, Catalogue, Item, Kind, Profile, Rules, Stat};
 use std::collections::BTreeMap;
@@ -240,7 +240,12 @@ enum Strength {
     Protected,
 }
 
-fn strength(stat: &Stat, tier: u8, r: &Disposal) -> Strength {
+fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
+    if stat.template != "# Life Regeneration per second"
+        && stat.rolls.iter().any(|v| v.value.fract() != 0.)
+    {
+        return Strength::Protected;
+    }
     let within = |cap: u16| {
         stat.rolls
             .iter()
@@ -273,6 +278,8 @@ fn strength(stat: &Stat, tier: u8, r: &Disposal) -> Strength {
         | "Adds # to # Lightning Damage"
         | "Adds # to # Fire Damage" => r.max_added_hit,
         "#% increased Attack Speed" => r.max_attack_speed,
+        // weak_caster caps the totals for the specific weapon class.
+        "#% more Spell Damage" | "#% increased Cast Speed" if slot == Slot::Caster => u16::MAX,
         "Adds # to # Cold damage to Attacks"
         | "Adds # to # Fire damage to Attacks"
         | "Adds # to # Lightning damage to Attacks"
@@ -299,6 +306,38 @@ fn strength(stat: &Stat, tier: u8, r: &Disposal) -> Strength {
     } else {
         Strength::Protected
     }
+}
+
+fn weak_caster(item: &Item, totals: &Totals, rules: &Caster) -> Option<String> {
+    let base = Catalogue::bundled().base(item)?;
+    let (max_damage, max_speed) = match base.item_class.as_str() {
+        "Wand" => (rules.max_wand_more_spell_percent, rules.max_wand_cast_speed),
+        "Staff" => (
+            rules.max_staff_more_spell_percent,
+            rules.max_staff_cast_speed,
+        ),
+        _ => return None,
+    };
+    let damage = totals.get(Metric::MoreSpellDamage);
+    let speed = totals.get(Metric::CastSpeed);
+    if !base.implicits.is_empty()
+        || !base.tags.iter().any(|tag| tag.ends_with("_implicit_skill"))
+        || damage > f64::from(max_damage)
+        || speed > f64::from(max_speed)
+        || damage > 0. && speed > 0.
+    {
+        return None;
+    }
+    let (level, name) = item
+        .granted_skill
+        .as_deref()?
+        .strip_prefix("Level ")?
+        .split_once(' ')?;
+    let level = level.parse::<u8>().ok()?;
+    if !(1..=rules.max_skill_level.min(20)).contains(&level) || name != base.skill.as_deref()? {
+        return None;
+    }
+    Some(format!("Level {level} {name}, weak caster rolls"))
 }
 
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
@@ -339,7 +378,12 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             continue;
         }
         let tier = block.tier?;
-        match block.stats.iter().map(|s| strength(s, tier, r)).max()? {
+        match block
+            .stats
+            .iter()
+            .map(|s| strength(s, tier, gear.slot, r))
+            .max()?
+        {
             Strength::Weak => (),
             Strength::Secondary if can_use_secondary => can_use_secondary = false,
             _ => return None,
@@ -364,6 +408,9 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         ));
     }
     let (rule, reason) = match base {
+        _ if gear.slot == Slot::Caster => {
+            ("caster.weak", weak_caster(item, t, r.caster.as_ref()?)?)
+        }
         "Greatbow" | "Zealot Bow" | "Militant Bow" | "Recurve Bow" | "Torment Club"
         | "Greatmace" | "Giant Maul"
             if gear.slot.attack_weapon() && item.dps()? <= r.max_attack_dps.into() =>

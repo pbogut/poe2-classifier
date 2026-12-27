@@ -58,6 +58,17 @@ pub(crate) struct Disposal {
     pub max_defence_percent: u16,
     pub max_added_hit: u16,
     pub max_attack_speed: u16,
+    pub caster: Option<Caster>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Caster {
+    pub max_skill_level: u8,
+    pub max_wand_more_spell_percent: u16,
+    pub max_wand_cast_speed: u16,
+    pub max_staff_more_spell_percent: u16,
+    pub max_staff_cast_speed: u16,
 }
 
 #[derive(Deserialize, Clone, Copy)]
