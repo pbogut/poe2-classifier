@@ -57,7 +57,7 @@ All-elemental resistance contributes to fire, cold and lightning. Chaos stays se
 Disposal requires an ordinary item at level **65 through 70**, with both magic affixes or at least four rare affixes. Only the bases listed in [`low_value`](src/rules.rs) qualify:
 
 - Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix.
-- Selected boots, helmets, gloves and body armour with low rolls and no movement speed.
+- Selected boots, helmets, gloves and body armour with low rolls and no movement speed. Displayed defences must agree with the base, simple local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
 - Selected rings and attribute amulets with low rolls.
 
 Every explicit stat must match the narrow list in `weak`. Other than the Greatbow speed exception, T1 to T3 affixes prevent disposal. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
@@ -98,7 +98,7 @@ poe2-classifier --data-version
 poe2-classifier --update
 ```
 
-The binary includes a format 2 snapshot of [RePoE base items](https://repoe-fork.github.io/poe2/base_items.json) and [modifiers](https://repoe-fork.github.io/poe2/mods.json) dated 24 December 2026. See [source notice](data/NOTICE.txt). Only `--update` uses the network. It takes no classification options. It downloads both files over HTTPS, checks the schema, counts and reference entries, then replaces one file containing the data and version information. Failed downloads and validation errors leave the old file in place.
+The binary includes a format 3 snapshot of [RePoE base items](https://repoe-fork.github.io/poe2/base_items.json) and [modifiers](https://repoe-fork.github.io/poe2/mods.json) dated 24 December 2026. See [source notice](data/NOTICE.txt). Only `--update` uses the network. It takes no classification options. It downloads both files over HTTPS, checks the schema, counts and reference entries, then replaces one file containing the data and version information. Failed downloads and validation errors leave the old file in place.
 
 The local file is `$XDG_DATA_HOME/poe2-classifier/catalogue.json`, defaulting to `~/.local/share/poe2-classifier/catalogue.json`. A missing file uses the embedded copy. An invalid file also produces a warning. Classification never writes to the cache. New or changed definitions must still agree with the bundled data before disposal. New game content can require a reviewed snapshot and rules change.
 

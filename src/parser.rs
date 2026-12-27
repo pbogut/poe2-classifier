@@ -12,6 +12,7 @@ pub struct Item {
     pub sockets: Option<usize>,
     pub damage: BTreeMap<String, (u32, u32)>,
     pub aps_hundredths: Option<u32>,
+    pub critical_chance: Option<f64>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
     pub issue: Option<&'static str>,
@@ -75,16 +76,17 @@ impl Item {
                 }
                 self.damage.insert(element, pair);
             }
-            "Critical Hit Chance" | "Block Chance" => {
+            "Critical Hit Chance" => {
                 let n = value.strip_suffix('%')?.parse::<f64>().ok()?;
                 if !(0.0..=100.0).contains(&n) {
                     return None;
                 }
+                self.critical_chance = Some(n);
             }
             "Armour" | "Evasion Rating" | "Energy Shield" => {
                 self.defences.insert(key.to_owned(), value.parse().ok()?);
             }
-            "Requires" if !value.is_empty() => (),
+            "Requires" if valid_requirements(value) => (),
             _ => return None,
         }
         Some(())
@@ -141,6 +143,35 @@ fn separator(line: &str) -> bool {
     line.len() >= 4 && line.bytes().all(|b| b == b'-')
 }
 
+fn valid_requirements(value: &str) -> bool {
+    value.split(", ").all(|entry| {
+        let Some((left, right)) = entry.split_once(' ') else {
+            return false;
+        };
+        (left == "Level" && right.parse::<u16>().is_ok())
+            || (matches!(right, "Str" | "Dex" | "Int") && left.parse::<u16>().is_ok())
+    })
+}
+
+pub(crate) fn special_state(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "corrupted"
+                | "mirrored"
+                | "unidentified"
+                | "fractured"
+                | "sanctified"
+                | "crafted"
+                | "veiled"
+                | "essence"
+                | "desecrated"
+                | "split"
+                | "synthesised"
+        )
+    })
+}
+
 fn parse_one(lines: &[&str]) -> Item {
     // Only trim a separate prose paragraph after the last item-like line.
     let last = lines
@@ -152,16 +183,8 @@ fn parse_one(lines: &[&str]) -> Item {
                 || s.starts_with(|c: char| c.is_ascii_digit())
                 || s.starts_with("Adds ")
                 || s.contains('%')
-                || matches!(
-                    s.split_once(':').map(|(key, _)| key),
-                    Some(
-                        "Rarity" | "Item Class" | "Item Level" | "Quality" | "Sockets" | "Requires"
-                    )
-                )
-                || matches!(
-                    *s,
-                    "Corrupted" | "Mirrored" | "Unidentified" | "Fractured" | "Sanctified"
-                )
+                || (s.contains(':') && !s.starts_with("Note:"))
+                || special_state(s)
         })
         .unwrap_or(0);
     let lines: Vec<_> = lines

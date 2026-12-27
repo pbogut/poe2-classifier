@@ -72,8 +72,10 @@ fn low_rolls_and_salvage_precedence() {
     let rare = one(GLOVES);
     assert_eq!(rare.action, Action::Disenchant, "{rare:?}");
     assert_eq!(rare.stats.open_prefixes, Some(1));
-    for property in ["Sockets: S", "Quality: +5% (augmented)"] {
-        let text = GLOVES.replace("Item Level:", &format!("{property}\nItem Level:"));
+    for (property, defence) in [("Sockets: S", "136"), ("Quality: +5% (augmented)", "143")] {
+        let text = GLOVES
+            .replace("Item Level:", &format!("{property}\nItem Level:"))
+            .replace("136", defence);
         assert_eq!(one(&text).action, Action::Salvage);
         assert_eq!(
             one(&text.replace("Bracers", "Mystery")).action,
@@ -82,9 +84,13 @@ fn low_rolls_and_salvage_precedence() {
     }
     let magic = "{ Prefix Modifier \"Hale\" (Tier: 9) }\n+16 to maximum Life\n{ Suffix Modifier \"of the Whelpling\" (Tier: 8) }\n+8% to Fire Resistance";
     let text = format!(
-        "Item Class: Boots\nRarity: Magic\nHale Leatherplate Boots of the Whelpling\n--------\nItem Level: 67\n--------\n{magic}"
+        "Item Class: Boots\nRarity: Magic\nHale Leatherplate Boots of the Whelpling\n--------\nEvasion Rating: 186\nItem Level: 67\n--------\n{magic}"
     );
     assert_eq!(one(&text).action, Action::Vendor);
+    assert_eq!(
+        one(&text.replace("Evasion Rating: 186\n", "")).action,
+        Action::Review
+    );
     assert_eq!(
         one(&text.replace("Hale ", "").replace(&format!("{LIFE}\n"), "")).action,
         Action::Review
@@ -306,16 +312,61 @@ fn craft_and_profile_signals_are_independent() {
 
 #[test]
 fn profile_evasion_uses_displayed_rating() {
-    let profile = Profile::parse("[[review]]\nslot='gloves'\nminimum={evasion=150}").unwrap();
+    let profile = Profile::parse("[[review]]\nslot='gloves'\nminimum={evasion=130}").unwrap();
     for (input, rule) in [
         (GLOVES.to_owned(), "profile.match"),
-        (GLOVES.replace("163", "149"), "armour.weak"),
+        (GLOVES.replace("136", "0"), "protected.properties"),
+        (GLOVES.replace("136", "12"), "protected.properties"),
+        (GLOVES.replace("136", "124"), "protected.properties"),
+        (GLOVES.replace("136", "163"), "profile.match"),
         (
-            GLOVES.replace("Evasion Rating: 163 (augmented)", ""),
+            GLOVES.replace("Evasion Rating: 136 (augmented)", ""),
             "profile.missing",
         ),
     ] {
         let result = classify_using(&input, Catalogue::bundled(), &Rules::default(), &profile);
         assert_eq!(result[0].rule, rule);
+    }
+    let profile = Profile::parse("[[review]]\nslot='gloves'\nminimum={evasion=137}").unwrap();
+    assert_eq!(
+        classify_using(GLOVES, Catalogue::bundled(), &Rules::default(), &profile)[0].action,
+        Action::Disenchant
+    );
+    assert_eq!(
+        one(&GLOVES.replace("136", "163")).rule,
+        "protected.properties"
+    );
+}
+
+#[test]
+fn contradictory_properties_and_trailing_special_states_prevent_disposal() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    for property in [
+        "Attacks per Second: 2.50",
+        "Energy Shield: 99",
+        "Desecrated",
+        "Mirrored",
+        "Corrupted",
+        "Unidentified",
+        "Block Chance: 50%",
+        "Unknown Field: yes",
+    ] {
+        assert_eq!(
+            one(&format!("{bow}\n\n{property}")).action,
+            Action::Review,
+            "{property}"
+        );
+    }
+    assert_eq!(
+        one(&bow.replace("Attack, Speed", "Attack, Speed, Mirrored")).rule,
+        "protected.special"
+    );
+    for property in [
+        "Block Chance: 50%",
+        "Critical Hit Chance: 5%",
+        "Requires: Mirrored",
+    ] {
+        let input = RING.replace("Item Level:", &format!("{property}\nItem Level:"));
+        assert_eq!(one(&input).action, Action::Review, "{property}");
     }
 }

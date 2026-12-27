@@ -3,7 +3,7 @@ Rarity: Rare
 Ash Grip
 Hardened Bracers
 --------
-Evasion Rating: 163 (augmented)
+Evasion Rating: 136 (augmented)
 --------
 Item Level: 68
 --------

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const BUNDLED: &[u8] = include_bytes!("../data/catalogue.json");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -33,6 +33,18 @@ pub struct Properties {
     pub physical_damage_max: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attack_time: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evasion: Option<Defence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub armour: Option<Defence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub energy_shield: Option<Defence>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Defence {
+    pub min: u32,
+    pub max: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -158,6 +170,14 @@ impl Catalogue {
             }
         }
         let bow = &self.bases["Greatbow"][0].properties;
+        if self.bases["Leatherplate Boots"][0]
+            .properties
+            .evasion
+            .as_ref()
+            .is_none_or(|v| v.min == 0 || v.max < v.min)
+        {
+            return Err("invalid reference armour properties");
+        }
         if bow.physical_damage_min.is_none()
             || bow.physical_damage_max.is_none()
             || bow.attack_time.is_none_or(|t| t == 0)

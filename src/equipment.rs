@@ -56,6 +56,46 @@ const UNKNOWN: Protection = (
 );
 const CHANGED: Protection = ("protected.changed", "Catalogue definition needs review");
 
+// For the ordinary bases and simple rolls accepted by the disposal rules,
+// require the displayed defences to agree with the base and local bonuses.
+pub fn consistent_defences(item: &Item) -> bool {
+    let Some(base) = Catalogue::bundled().base(item) else {
+        return false;
+    };
+    let p = &base.properties;
+    let quality = 1.0 + f64::from(item.quality.unwrap_or(0)) / 100.;
+    for (name, range, flat) in [
+        ("Armour", &p.armour, "# to Armour"),
+        ("Evasion Rating", &p.evasion, "# to Evasion Rating"),
+        (
+            "Energy Shield",
+            &p.energy_shield,
+            "# to maximum Energy Shield",
+        ),
+    ] {
+        let Some(range) = range else { continue };
+        let Some(&actual) = item.defences.get(name) else {
+            return false;
+        };
+        let increased = format!("#% increased {name}");
+        let mut added = 0.0;
+        let mut percent = 0.0;
+        for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
+            if stat.template == flat {
+                added += stat.rolls[0].value;
+            } else if stat.template == increased {
+                percent += stat.rolls[0].value;
+            }
+        }
+        let rating =
+            |base: u32| ((f64::from(base) + added) * (1.0 + percent / 100.) * quality).round();
+        if !(rating(range.min)..=rating(range.max)).contains(&f64::from(actual)) {
+            return false;
+        }
+    }
+    true
+}
+
 // Only called for disposal candidates with simple local flat damage and speed.
 // The displayed DPS calculation is independent of this consistency check.
 pub fn consistent_attack(item: &Item) -> bool {
@@ -159,11 +199,29 @@ pub fn inspect(item: &Item, data: &Catalogue) -> Result<Equipment, Protection> {
     {
         return Err(("protected.special", "Exceptional quality or sockets"));
     }
-    if (!item.defences.is_empty()
-        && !matches!(slot, Slot::Body | Slot::Boots | Slot::Helmet | Slot::Gloves))
-        || (!slot.attack_weapon() && (!item.damage.is_empty() || item.aps_hundredths.is_some()))
+    if !slot.attack_weapon()
+        && (!item.damage.is_empty()
+            || item.aps_hundredths.is_some()
+            || item.critical_chance.is_some())
     {
         return Err(("protected.properties", "Unexpected equipment properties"));
+    }
+    for (name, &rating) in &item.defences {
+        let expected = match name.as_str() {
+            "Evasion Rating" => &base.properties.evasion,
+            "Armour" => &base.properties.armour,
+            "Energy Shield" => &base.properties.energy_shield,
+            _ => return Err(("protected.properties", "Unknown defence")),
+        };
+        if expected
+            .as_ref()
+            .is_none_or(|d| rating == 0 || rating < d.min)
+        {
+            return Err((
+                "protected.properties",
+                "Displayed defences conflict with the base",
+            ));
+        }
     }
     let limit = if item.rarity == "Magic" { 1 } else { 3 };
     let prefixes = item.count(Kind::Prefix);
@@ -195,18 +253,10 @@ pub fn inspect(item: &Item, data: &Catalogue) -> Result<Equipment, Protection> {
     let mut implicits = base.implicits.iter();
     for block in &item.modifiers {
         if block.tier.is_some_and(|tier| tier > 20)
-            || block.tags.iter().any(|tag| {
-                matches!(
-                    tag.to_ascii_lowercase().as_str(),
-                    "fractured"
-                        | "corrupted"
-                        | "desecrated"
-                        | "sanctified"
-                        | "crafted"
-                        | "veiled"
-                        | "essence"
-                )
-            })
+            || block
+                .tags
+                .iter()
+                .any(|tag| crate::parser::special_state(tag))
         {
             return Err(("protected.special", "Special modifier or unsupported tier"));
         }

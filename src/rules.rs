@@ -279,6 +279,16 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             "Displayed damage or speed does not match local rolls",
         ));
     }
+    if matches!(
+        gear.slot,
+        Slot::Body | Slot::Gloves | Slot::Helmet | Slot::Boots
+    ) && !crate::equipment::consistent_defences(item)
+    {
+        return Some(Decision::review(
+            "protected.properties",
+            "Missing or inconsistent displayed defences",
+        ));
+    }
     let (rule, reason) = match base {
         "Greatbow" | "Zealot Bow" | "Militant Bow" | "Recurve Bow" | "Torment Club"
         | "Greatmace" | "Giant Maul"
