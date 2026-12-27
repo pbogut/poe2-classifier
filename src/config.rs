@@ -20,6 +20,12 @@ pub(crate) struct Boots {
     pub high_life: u16,
     pub high_resistance: u16,
     pub open_prefix_resistance: u16,
+    #[serde(default = "boot_energy_shield")]
+    pub open_prefix_energy_shield: u16,
+}
+
+fn boot_energy_shield() -> u16 {
+    150
 }
 
 #[derive(Deserialize)]
@@ -40,6 +46,8 @@ pub(crate) struct Disposal {
     pub magic: Preference,
     pub rare: Preference,
     pub prefer_salvage: bool,
+    #[serde(default)]
+    pub allow_moderate_secondary: bool,
     pub max_attack_dps: u16,
     pub max_life: u16,
     pub max_elemental_resistance: u16,

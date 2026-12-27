@@ -53,18 +53,19 @@ For boots, the default review rules cover:
 - At least 25% movement speed with 80 life or 40% combined elemental resistance.
 - At least 120 life and 50% combined elemental resistance.
 - At least 75% combined elemental resistance and a free prefix for missing movement speed.
+- At least 150 displayed energy shield and a free prefix for missing movement speed.
 
 All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element triggers review. Before disposal, simple local rolls must also agree with the displayed weapon properties.
 
 The parser accepts `(unmet)` in requirements and `Grants Skill:` with or without a level. An unmet requirement says something about the character who copied the item and has no effect on its recommendation. Items granting skills stay in review.
 
-Disposal requires an ordinary item at level **65 through 70**, with both magic affixes or at least four rare affixes. Only the bases listed in [`low_value`](src/rules.rs) qualify:
+Disposal requires an ordinary item at level **65 through 70**. A single verified weak affix can qualify on magic armour or jewellery when the affixes explain the full item name. Rares require at least four affixes.
 
 - Selected bows and maces with at most 100 raw DPS and weak rolls. A full magic Greatbow can qualify with strong attack speed and a weak damage prefix. Displayed critical chance above 10% goes to review. The parser bounds requirements to levels 1 through 100 and attributes 1 through 999. It does not verify each requirement against the base.
-- Selected boots, helmets, gloves and body armour with low rolls and no movement speed. Displayed defences must agree with the base, simple local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
-- Selected rings and attribute amulets with low rolls.
+- Ordinary boots, helmets, gloves and body armour with one or two defences, no implicit and no movement speed. Every displayed defence must agree with the base, local bonuses and quality. Different rounding or unsupported bonuses can send more items to review.
+- The rings and amulets listed in [`low_value`](src/rules.rs), including weak flat attack damage rolls up to 15.
 
-Every explicit stat must match the narrow list in `weak`. Other than the Greatbow speed exception, T1 to T3 affixes prevent disposal. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
+The [rules](src/rules.rs) check every explicit stat. Normally each affix must be T4 or weaker and pass the roll limits. With `allow_moderate_secondary`, one rare affix may instead be a moderate attribute, accuracy, stun threshold, regeneration or recharge roll, or a T2 or weaker on-kill or reduced ailment duration roll within its cap. Two such exceptions force review. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
 Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, caster weapons, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume. A cleanly omitted block can be indistinguishable from an item that never had it. Use complete copies and check recommendations before irreversible actions.
 

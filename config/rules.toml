@@ -7,6 +7,7 @@ combined_resistance = 40
 high_life = 120
 high_resistance = 50
 open_prefix_resistance = 75
+open_prefix_energy_shield = 150
 
 [general]
 pair_tier = 2
@@ -21,8 +22,8 @@ exceptional_more_spell_percent = 47
 magic = "VENDOR"
 rare = "DISENCHANT"
 prefer_salvage = true
-# Upper bounds for weak equipment. A match also requires a supported base
-# and a short list of permitted stats on every explicit modifier.
+allow_moderate_secondary = true
+# Upper bounds for weak rolls. Rare gear can have one moderate secondary roll.
 max_attack_dps = 100
 max_life = 39
 max_elemental_resistance = 25

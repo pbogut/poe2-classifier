@@ -45,7 +45,12 @@ impl Stat {
             let range = if captures.get(2).is_some() {
                 let min: f64 = captures[2].parse().ok()?;
                 let max: f64 = captures[3].parse().ok()?;
-                if !min.is_finite() || !max.is_finite() || !(min..=max).contains(&value) {
+                if !min.is_finite() || !max.is_finite() {
+                    return None;
+                }
+                // Reduced effects can display the higher endpoint first.
+                let (min, max) = (min.min(max), min.max(max));
+                if !(min..=max).contains(&value) {
                     return None;
                 }
                 Some((min, max))

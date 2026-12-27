@@ -1,6 +1,6 @@
 use crate::config::{Boots, Disposal, General, Metric, Preference};
 use crate::equipment::{Equipment, Slot};
-use crate::{Action, Item, Kind, Profile, Rules, Stat};
+use crate::{Action, Catalogue, Item, Kind, Profile, Rules, Stat};
 use std::collections::BTreeMap;
 
 pub(crate) struct Decision {
@@ -111,7 +111,7 @@ impl Totals {
     }
 }
 
-fn boots(t: &Totals, gear: &Equipment, r: &Boots) -> Option<Decision> {
+fn boots(item: &Item, t: &Totals, gear: &Equipment, r: &Boots) -> Option<Decision> {
     use Metric::*;
     let speed = t.get(MovementSpeed);
     let life = t.get(Life);
@@ -137,6 +137,15 @@ fn boots(t: &Totals, gear: &Equipment, r: &Boots) -> Option<Decision> {
                 "{} and a free prefix for movement speed",
                 t.describe([ElementalResistance])
             ),
+        ))
+    } else if gear.open_prefixes > 0
+        && speed == 0.
+        && let Some(&es) = item.defences.get("Energy Shield")
+        && es >= u32::from(r.open_prefix_energy_shield)
+    {
+        Some(Decision::review(
+            "boots.open_prefix",
+            format!("{es} energy shield and a free prefix for movement speed"),
         ))
     } else {
         None
@@ -222,11 +231,34 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
     None
 }
 
-fn weak(stat: &Stat, r: &Disposal) -> bool {
+#[derive(PartialOrd, Ord, PartialEq, Eq)]
+enum Strength {
+    Weak,
+    Secondary,
+    Protected,
+}
+
+fn strength(stat: &Stat, tier: u8, r: &Disposal) -> Strength {
+    let within = |cap: u16| {
+        stat.rolls
+            .iter()
+            .all(|v| (0.0..=f64::from(cap)).contains(&v.value))
+    };
+    let secondary = |weak, moderate, best_tier| {
+        if tier > 3 && within(weak) {
+            Strength::Weak
+        } else if tier >= best_tier && within(moderate) {
+            Strength::Secondary
+        } else {
+            Strength::Protected
+        }
+    };
     let cap = match stat.template.as_str() {
         "# to maximum Life" => r.max_life,
         "# to maximum Mana" => r.max_mana,
-        "# to Strength" | "# to Intelligence" | "# to Dexterity" => r.max_attribute,
+        "# to Strength" | "# to Intelligence" | "# to Dexterity" => {
+            return secondary(r.max_attribute, 27, 3);
+        }
         "# to Evasion Rating" | "# to Armour" | "# to maximum Energy Shield" => r.max_flat_defence,
         "#% increased Evasion Rating" | "#% increased Armour" | "#% increased Energy Shield" => {
             r.max_defence_percent
@@ -239,18 +271,40 @@ fn weak(stat: &Stat, r: &Disposal) -> bool {
         | "Adds # to # Lightning Damage"
         | "Adds # to # Fire Damage" => r.max_added_hit,
         "#% increased Attack Speed" => r.max_attack_speed,
-        _ => return false,
+        "Adds # to # Cold damage to Attacks"
+        | "Adds # to # Fire damage to Attacks"
+        | "Adds # to # Lightning damage to Attacks"
+        | "Adds # to # Physical Damage to Attacks" => r.max_added_hit.min(15),
+        "# to Accuracy Rating" | "# to Stun Threshold" => return secondary(170, 250, 3),
+        "# Life Regeneration per second" => return secondary(13, 18, 3),
+        "#% reduced Attribute Requirements" | "#% increased Light Radius" => 55,
+        "#% reduced Chill Duration on you"
+        | "#% reduced Freeze Duration on you"
+        | "#% reduced Shock duration on you"
+        | "#% reduced Ignite Duration on you"
+        | "#% reduced Poison Duration on you"
+        | "#% reduced Duration of Bleeding on You" => return secondary(55, 55, 2),
+        "#% increased Mana Regeneration Rate" | "#% increased Energy Shield Recharge Rate" => {
+            return secondary(30, 50, 3);
+        }
+        "Gain # Life per enemy killed" | "Gain # Mana per enemy killed" => {
+            return secondary(70, 70, 2);
+        }
+        _ => return Strength::Protected,
     };
-    stat.rolls
-        .iter()
-        .all(|v| v.value >= 0.0 && v.value <= cap.into())
+    if tier > 3 && within(cap) {
+        Strength::Weak
+    } else {
+        Strength::Protected
+    }
 }
 
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
-    use Metric::*;
+    use Metric::{ElementalResistance, Life, Mana};
     let magic = item.rarity == "Magic";
-    if (magic && gear.open_prefixes + gear.open_suffixes != 0)
-        || (!magic && gear.open_prefixes + gear.open_suffixes > 2)
+    let open = gear.open_prefixes + gear.open_suffixes;
+    if (magic && gear.slot.attack_weapon() && open != 0)
+        || (!magic && open > 2)
         || t.get(Life) > r.max_life.into()
         || t.get(Mana) > r.max_mana.into()
         || t.get(ElementalResistance) > r.max_elemental_resistance.into()
@@ -258,6 +312,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         return None;
     }
     let base = item.base.as_deref()?;
+    let mut can_use_secondary = !magic && r.allow_moderate_secondary;
     for block in item
         .modifiers
         .iter()
@@ -269,7 +324,19 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             && block.kind == Kind::Suffix
             && block.stats.len() == 1
             && block.stats[0].template == "#% increased Attack Speed";
-        if (!speed_exception && block.tier? <= 3) || block.stats.iter().any(|s| !weak(s, r)) {
+        if speed_exception && block.stats[0].rolls[0].value <= f64::from(r.max_attack_speed) {
+            continue;
+        }
+        let tier = block.tier?;
+        match block.stats.iter().map(|s| strength(s, tier, r)).max()? {
+            Strength::Weak => (),
+            Strength::Secondary if can_use_secondary => can_use_secondary = false,
+            _ => return None,
+        }
+    }
+    if gear.slot.armour() {
+        let b = Catalogue::bundled().base(item)?;
+        if !b.implicits.is_empty() || !b.tags.iter().any(|tag| tag == "armour") {
             return None;
         }
     }
@@ -279,11 +346,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             "Displayed damage or speed does not match local rolls",
         ));
     }
-    if matches!(
-        gear.slot,
-        Slot::Body | Slot::Gloves | Slot::Helmet | Slot::Boots
-    ) && !crate::equipment::consistent_defences(item)
-    {
+    if gear.slot.armour() && !crate::equipment::consistent_defences(item) {
         return Some(Decision::review(
             "protected.properties",
             "Missing or inconsistent displayed defences",
@@ -303,24 +366,18 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
                 ),
             )
         }
-        "Leatherplate Boots" | "Lizardscale Boots" | "Flared Boots" | "Rawhide Boots"
-        | "Stone Greaves" | "Reefsteel Greaves" | "Hardened Bracers" | "Engraved Bracers"
-        | "Titan Mitts" | "Embroidered Gloves" | "Hunter Hood" | "Leatherbound Hood"
-        | "Velvet Cap" | "Fierce Greathelm" | "Jade Tiara" | "Smuggler Coat" | "Mystic Raiment"
-        | "Chieftain Cuirass" | "Ancestral Mail" => (
+        _ if gear.slot.armour() => (
             "armour.weak",
             format!(
-                "Only low rolls, {}",
+                "Low defences and no strong combination: {}",
                 t.describe([Life, ElementalResistance])
             ),
         ),
         "Ruby Ring" | "Sapphire Ring" | "Topaz Ring" | "Lazuli Ring" | "Emerald Ring"
-        | "Amber Amulet" | "Jade Amulet" | "Lapis Amulet" => (
+        | "Iron Ring" | "Amber Amulet" | "Jade Amulet" | "Lapis Amulet" | "Azure Amulet"
+        | "Crimson Amulet" | "Lunar Amulet" => (
             "jewellery.weak",
-            format!(
-                "Only low rolls, {}",
-                t.describe([Life, ElementalResistance])
-            ),
+            format!("Low rolls, {}", t.describe([Life, ElementalResistance])),
         ),
         _ => return None,
     };
@@ -351,7 +408,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
 pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Profile) -> Decision {
     let totals = Totals::from_item(item);
     let mut review = if gear.slot == Slot::Boots {
-        boots(&totals, gear, &rules.boots)
+        boots(item, &totals, gear, &rules.boots)
     } else {
         None
     }

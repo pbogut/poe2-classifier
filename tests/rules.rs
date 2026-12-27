@@ -93,8 +93,107 @@ fn low_rolls_and_salvage_precedence() {
     );
     assert_eq!(
         one(&text.replace("Hale ", "").replace(&format!("{LIFE}\n"), "")).action,
+        Action::Vendor
+    );
+}
+
+#[test]
+fn ordinary_magic_gear_can_have_one_verified_roll() {
+    let queued = include_str!("fixtures/queued.txt");
+    let items = classify(queued);
+    assert_eq!(items[1].rule, "protected.jewel");
+    assert_eq!(items[2].action, Action::Vendor, "{:?}", items[2]);
+    let ring = queued.split("\n\n").nth(2).unwrap();
+    for bad in [
+        ring.replace(
+            "Smouldering Lazuli Ring",
+            "Smouldering Lazuli Ring of Victory",
+        ),
+        ring.replace("Tier: 8", "Tier: 7"),
+        ring.replace("4(3-5)", "7(3-5)"),
+        ring.replace("Item Level:", "Mirrored\nItem Level:"),
+    ] {
+        assert_eq!(one(&bad).action, Action::Review);
+    }
+    let profile = Profile::parse("[[review]]\nslot='ring'\nminimum={mana=23}").unwrap();
+    assert_eq!(
+        classify_using(ring, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+    let boots = "Item Class: Boots\nRarity: Magic\nBronze Greaves of the Whelpling\n--------\nArmour: 74\nItem Level: 67\n--------\n{ Suffix Modifier \"of the Whelpling\" (Tier: 8) }\n+8% to Fire Resistance";
+    assert_eq!(one(boots).action, Action::Vendor);
+    assert_eq!(one(&boots.replace("74", "73")).action, Action::Review);
+    let unusual = boots.replace("Bronze Greaves", "Grand Cuisses").replace(
+        "Armour: 74",
+        "Armour: 89\nEvasion Rating: 81\nEnergy Shield: 25",
+    );
+    assert_eq!(one(&unusual).rule, "protected.special");
+    assert_eq!(
+        one(&boots.replace("Bronze", "Runeforged Bronze")).action,
         Action::Review
     );
+}
+
+#[test]
+fn only_one_moderate_secondary_roll_can_pass() {
+    let gear = GLOVES
+        .replace("of the Mongoose\" (Tier: 9)", "of the Leopard\" (Tier: 4)")
+        .replace("+6(5-8) to Dexterity", "+25(25-27) to Dexterity");
+    let result = one(&gear);
+    assert_eq!(result.action, Action::Disenchant, "{result:?}");
+    let strict = Rules::parse(&DEFAULTS.replace(
+        "allow_moderate_secondary = true",
+        "allow_moderate_secondary = false",
+    ))
+    .unwrap();
+    assert_eq!(
+        classify_using(&gear, Catalogue::bundled(), &strict, &Profile::default())[0].action,
+        Action::Review
+    );
+    let pair = gear
+        .replace("Beryl\" (Tier: 9)", "Steady\" (Tier: 4)")
+        .replace(
+            "+12(10-14) to maximum Mana",
+            "+190(168-236) to Accuracy Rating",
+        );
+    assert_eq!(one(&pair).rule, "review.unmatched");
+}
+
+#[test]
+fn reductions_accept_descending_ranges_but_check_the_actual_roll() {
+    for (name, effect) in [
+        ("of the Panacea", "Poison Duration on you"),
+        ("of Assuaging", "Duration of Bleeding on You"),
+    ] {
+        let body = format!(
+            "Item Class: Body Armours
+Rarity: Rare
+Test Armour
+Chieftain Cuirass
+--------
+Armour: 390
+Item Level: 66
+--------
+{{ Prefix Modifier \"Hale\" (Tier: 13) }}
++16 to maximum Life
+{{ Suffix Modifier \"of the Whelpling\" (Tier: 8) }}
++8% to Fire Resistance
+{{ Suffix Modifier \"of the Seal\" (Tier: 8) }}
++7% to Cold Resistance
+{{ Suffix Modifier \"{name}\" (Tier: 2) }}
+53(55-51)% reduced {effect}"
+        );
+        let result = one(&body);
+        assert_eq!(result.action, Action::Disenchant, "{result:?}");
+        assert_eq!(
+            one(&body.replace("53(", "56(")).rule,
+            "protected.incomplete"
+        );
+        assert_eq!(
+            one(&body.replace("55-51", "55-50")).rule,
+            "protected.modifier"
+        );
+    }
 }
 
 #[test]

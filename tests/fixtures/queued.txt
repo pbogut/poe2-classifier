@@ -1,0 +1,52 @@
+Item Class: Charms
+Rarity: Magic
+Clinician's Staunching Charm of the Apprentice
+--------
+Lasts 3.90 (augmented) Seconds
+Consumes 25 (augmented) of 40 Charges on use
+Currently has 0 Charges
+Grants Immunity to Bleeding
+--------
+Requires: Level 48
+--------
+Item Level: 66
+--------
+{ Implicit Modifier }
+Used when you start Bleeding
+--------
+{ Prefix Modifier "Clinician's" (Tier: 2) — Charm }
+31(31-35)% increased Duration
+{ Suffix Modifier "of the Apprentice" (Tier: 6) }
+15(17-15)% reduced Charges per use
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters.
+
+Item Class: Jewels
+Rarity: Rare
+Pandemonium Stone
+Sapphire
+--------
+Item Level: 64
+--------
+{ Prefix Modifier "Iconic" (Tier: 1) — Aura }
+20(16-24)% increased Presence Area of Effect
+{ Suffix Modifier "of Enchanting" (Tier: 1) — Caster, Speed }
+3(2-4)% increased Cast Speed
+{ Suffix Modifier "of Energy" (Tier: 1) — Mana }
+12(8-12)% increased Mana Regeneration Rate
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree.
+
+Item Class: Rings
+Rarity: Magic
+Smouldering Lazuli Ring
+--------
+Requires: Level 6
+--------
+Item Level: 66
+--------
+{ Implicit Modifier — Mana }
++23(20-30) to maximum Mana
+--------
+{ Prefix Modifier "Smouldering" (Tier: 8) — Damage, Elemental, Fire, Attack }
+Adds 4(3-5) to 8(6-9) Fire damage to Attacks

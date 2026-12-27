@@ -17,7 +17,7 @@ fn copied_boots_count_eligible_tiers_with_underscored_ids() {
         items.iter().map(|i| i.rule).collect::<Vec<_>>(),
         [
             "protected.class",
-            "review.unmatched",
+            "boots.open_prefix",
             "protected.class",
             "review.unmatched"
         ]
@@ -39,7 +39,7 @@ fn copied_boots_count_eligible_tiers_with_underscored_ids() {
     let top = boots
         .replace("of the Troll\" (Tier: 3)", "of Recuperation\" (Tier: 1)")
         .replace("11.1(9.1-13)", "20(18.1-23)");
-    assert_eq!(classify(&top)[0].rule, "review.unmatched");
+    assert_eq!(classify(&top)[0].rule, "boots.open_prefix");
     let mut ambiguous = Catalogue::bundled().clone();
     let duplicate = ambiguous.modifiers["LifeRegeneration8_"].clone();
     ambiguous

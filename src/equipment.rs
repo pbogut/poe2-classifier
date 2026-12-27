@@ -41,6 +41,10 @@ impl Slot {
     pub fn attack_weapon(self) -> bool {
         matches!(self, Self::Bow | Self::Crossbow | Self::Mace)
     }
+
+    pub fn armour(self) -> bool {
+        matches!(self, Self::Body | Self::Gloves | Self::Helmet | Self::Boots)
+    }
 }
 
 pub struct Equipment {
@@ -59,6 +63,9 @@ const CHANGED: Protection<'static> = ("protected.changed", "Catalogue definition
 // For the ordinary bases and simple rolls accepted by the disposal rules,
 // require the displayed defences to agree with the base and local bonuses.
 pub fn consistent_defences(item: &Item) -> bool {
+    if item.defences.is_empty() {
+        return false;
+    }
     let Some(base) = Catalogue::bundled().base(item) else {
         return false;
     };
@@ -151,6 +158,9 @@ pub fn consistent_attack(item: &Item) -> bool {
 }
 
 pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protection<'a>> {
+    if matches!(item.class.as_str(), "Jewel" | "Jewels") {
+        return Err(("protected.jewel", "Jewels need individual evaluation"));
+    }
     if matches!(
         item.class.as_str(),
         "Tablet" | "Tablets" | "Precursor Tablets"
@@ -187,6 +197,12 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
         .base
         .as_deref()
         .is_some_and(|s| s.starts_with("Runeforged ") || s.starts_with("Runemastered "))
+        || base.tags.iter().any(|tag| {
+            matches!(
+                tag.as_str(),
+                "not_for_sale" | "demigods" | "hand_wraps" | "str_dex_int_armour"
+            )
+        })
         || base
             .implicits
             .iter()

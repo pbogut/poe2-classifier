@@ -134,6 +134,11 @@ impl Item {
         let mut seen = HashSet::new();
         for &line in lines {
             let text = line.text;
+            if self.class == "Jewels"
+                && text == "Place into an allocated Jewel Socket on the Passive Skill Tree."
+            {
+                continue;
+            }
             let divider = separator(text);
             if divider || text.starts_with('{') {
                 if let Some(previous) = header.take() {
