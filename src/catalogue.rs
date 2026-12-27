@@ -24,6 +24,8 @@ pub struct Base {
     pub implicits: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unresolved_skills: bool,
     pub properties: Properties,
 }
 
@@ -87,6 +89,23 @@ struct RawBase {
     base: Base,
 }
 
+impl RawBase {
+    fn resolve(&self, rows: &BTreeMap<String, Self>) -> Base {
+        let mut base = self.base.clone();
+        let skills = self.skills_granted.as_deref().unwrap_or_default();
+        base.skill = match skills {
+            [id] => rows
+                .get(id)
+                .filter(|gem| !gem.name.is_empty())
+                .map(|gem| gem.name.clone()),
+            _ => None,
+        };
+        // A missing link or multiple grants cannot verify a skill-free weapon.
+        base.unresolved_skills = !skills.is_empty() && base.skill.is_none();
+        base
+    }
+}
+
 #[derive(Deserialize)]
 struct RawMod {
     domain: String,
@@ -135,10 +154,7 @@ impl Catalogue {
                 && row.release_state == "released"
                 && !row.name.is_empty()
             {
-                let mut base = row.base.clone();
-                if let Some([skill]) = row.skills_granted.as_deref() {
-                    base.skill = raw.get(skill).map(|gem| gem.name.clone());
-                }
+                let base = row.resolve(&raw);
                 data.bases.entry(row.name.clone()).or_default().push(base);
             }
         }
@@ -356,4 +372,26 @@ fn source_stat(line: &str) -> Option<Stat> {
     let text = LINK.replace_all(line, "$1");
     // Supply the minimum as a valid sample roll to reuse the clipboard parser.
     Stat::parse(&RANGE.replace_all(&text, "${1}($1-$2)"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguish_unresolved_skills_from_no_grants() {
+        let mut row = RawBase {
+            domain: "item".into(),
+            name: "Greatbow".into(),
+            release_state: "released".into(),
+            skills_granted: None,
+            base: Catalogue::bundled().bases["Greatbow"][0].clone(),
+        };
+        let rows = BTreeMap::new();
+        assert_eq!(row.resolve(&rows), row.base);
+        for links in [vec!["missing".into()], vec!["a".into(), "b".into()]] {
+            row.skills_granted = Some(links);
+            assert!(row.resolve(&rows).unresolved_skills);
+        }
+    }
 }

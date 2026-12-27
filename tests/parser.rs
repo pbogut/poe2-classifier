@@ -153,4 +153,14 @@ fn blank_lines_and_surrounding_text() {
     assert_eq!(parsed[0].modifiers[2].stats.len(), 1);
     let special = parse(&format!("{bow}\n\n--------\nCorrupted"));
     assert!(special[0].issue.is_some());
+    let ring = include_str!("fixtures/queued.txt")
+        .trim()
+        .split("\n\n")
+        .nth(2)
+        .unwrap();
+    let input = format!("{ring}\n\nCurrently has one open suffix. Worth crafting?");
+    assert_eq!(
+        poe2_classifier::classify(&input)[0].action,
+        poe2_classifier::Action::Vendor
+    );
 }

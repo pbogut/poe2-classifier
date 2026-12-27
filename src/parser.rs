@@ -274,6 +274,7 @@ pub(crate) fn special_state(text: &str) -> bool {
 }
 
 fn parse_one(lines: &[&str], offset: usize) -> Item {
+    let class = lines[0].trim_start_matches("Item Class:").trim();
     // Only trim a separate prose paragraph after the last item-like line.
     let last = lines
         .iter()
@@ -283,6 +284,7 @@ fn parse_one(lines: &[&str], offset: usize) -> Item {
                 || s.starts_with(['+', '-'])
                 || s.starts_with(|c: char| c.is_ascii_digit())
                 || s.starts_with("Adds ")
+                || (class == "Charms" && crate::charm::property_line(s))
                 || s.contains('%')
                 || (s.contains(':') && !s.starts_with("Note:"))
                 || special_state(s)
@@ -298,7 +300,6 @@ fn parse_one(lines: &[&str], offset: usize) -> Item {
             text,
         })
         .collect();
-    let class = lines[0].text.trim_start_matches("Item Class:").trim();
     let rarity = lines
         .get(1)
         .and_then(|s| s.text.strip_prefix("Rarity: "))

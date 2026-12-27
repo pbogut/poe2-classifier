@@ -106,6 +106,19 @@ fn charms_require_verified_trigger_rolls_and_charge_cost() {
     let result = one(charm);
     assert_eq!(result.action, Action::Vendor, "{result:?}");
     assert_eq!(result.rule, "charm.weak");
+    for property in [
+        "Lasts 25 Seconds",
+        "Consumes 30 of 40 Charges on use",
+        "Currently has 80 Charges",
+        "Grants Immunity to Shock",
+        "Used when you become Frozen",
+    ] {
+        assert_eq!(
+            one(&format!("{charm}\n\n{property}")).action,
+            Action::Review,
+            "{property}"
+        );
+    }
     for (from, to) in [
         ("3.90", "4.00"),
         ("25 (augmented)", "20 (augmented)"),
@@ -135,6 +148,17 @@ fn charms_require_verified_trigger_rolls_and_charge_cost() {
         .replace(" of the Apprentice", "")
         .replace("25 (augmented)", "30");
     assert_eq!(one(&open).rule, "protected.charm");
+    let weaker = open
+        .replace("Clinician's", "Analyst's")
+        .replace("Tier: 2", "Tier: 4")
+        .replace("31(31-35)", "25(21-25)")
+        .replace("3.90", "3.70");
+    assert_eq!(one(&weaker).action, Action::Vendor);
+    let stronger = weaker
+        .replace("Analyst's", "Examiner's")
+        .replace("Tier: 4", "Tier: 3")
+        .replace("25(21-25)", "26(26-30)");
+    assert_eq!(one(&stronger).rule, "protected.charm");
     let thawing = charm
         .replace("Staunching", "Thawing")
         .replace("Bleeding", "Freeze")
@@ -198,6 +222,55 @@ fn duration_protections_and_changed_charm_data_win() {
             "50(47-54)% increased maximum Charges",
         );
     assert_eq!(one(&extra).rule, "protected.charm");
+}
+
+#[test]
+fn malformed_implicit_rolls_and_headers_stay_in_review() {
+    let ring = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .nth(2)
+        .unwrap();
+    for (from, to) in [
+        ("+23(", "+23.5("),
+        ("Implicit Modifier", "Implicit Modifier \"Unknown\""),
+        ("Implicit Modifier", "Implicit Modifier (Tier: 1)"),
+    ] {
+        assert_eq!(one(&ring.replace(from, to)).rule, "protected.modifier");
+    }
+}
+
+#[test]
+fn defence_totals_round_half_points_up_once() {
+    let cuirass = "Item Class: Body Armours
+Rarity: Magic
+Reinforced Chieftain Cuirass
+--------
+Armour: 449
+Item Level: 80
+--------
+{ Prefix Modifier \"Reinforced\" (Tier: 8) }
+15(15-26)% increased Armour";
+    assert_eq!(one(cuirass).action, Action::Vendor);
+    assert_eq!(
+        one(&cuirass.replace("449", "448")).rule,
+        "protected.properties"
+    );
+    let gloves = "Item Class: Gloves
+Rarity: Magic
+Shadowy Linen Wraps
+--------
+Quality: +16% (augmented)
+Evasion Rating: 33
+Energy Shield: 15
+Item Level: 67
+--------
+{ Prefix Modifier \"Shadowy\" (Tier: 7) }
+25(15-26)% increased Evasion and Energy Shield";
+    assert_eq!(one(gloves).action, Action::Salvage);
+    assert_eq!(
+        one(&gloves.replace(": 15", ": 14")).rule,
+        "protected.properties"
+    );
 }
 
 #[test]

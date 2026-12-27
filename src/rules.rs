@@ -267,9 +267,7 @@ enum Strength {
 }
 
 fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal) -> Strength {
-    if stat.template != "# Life Regeneration per second"
-        && stat.rolls.iter().any(|v| v.value.fract() != 0.)
-    {
+    if !stat.valid_disposal_rolls() {
         return Strength::Protected;
     }
     let within = |cap: u16| {

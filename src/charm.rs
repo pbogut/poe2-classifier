@@ -1,5 +1,18 @@
 use crate::{Catalogue, Item, Kind};
 
+// Keep even malformed or repeated properties after a blank line for validation.
+pub(crate) fn property_line(line: &str) -> bool {
+    [
+        "Lasts ",
+        "Consumes ",
+        "Currently has ",
+        "Grants Immunity to ",
+        "Used when ",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Display {
     seconds: Option<f64>,

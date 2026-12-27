@@ -7,6 +7,13 @@ fn reference_items_are_known() {
     assert_eq!(batch[1].rule, "protected.tablet");
     let unknown = classify(&include_str!("fixtures/real.txt").replace("Greatbow", "Mystery Bow"));
     assert_eq!(unknown[0].rule, "protected.base");
+    let mut changed = Catalogue::bundled().clone();
+    changed.bases.get_mut("Greatbow").unwrap()[0].unresolved_skills = true;
+    assert_eq!(
+        classify_with(include_str!("fixtures/real.txt"), &changed)[0].rule,
+        "protected.changed"
+    );
+    assert!(Catalogue::bundled().bases["Lament Amulet"][0].unresolved_skills);
 }
 
 #[test]

@@ -110,15 +110,15 @@ pub fn increased_defences(template: &str) -> &'static [&'static str] {
 
 // Verify every displayed defence and return the largest combined local
 // bonuses to any single rating. Hybrid modifiers affect both ratings.
-pub fn defence_bonuses(item: &Item) -> Option<(f64, f64)> {
+pub fn defence_bonuses(item: &Item) -> Option<(u64, u64)> {
     if item.defences.is_empty() {
         return None;
     }
     let base = Catalogue::bundled().base(item)?;
     let p = &base.properties;
-    let mut max_added = 0f64;
-    let mut max_percent = 0f64;
-    let quality = 1.0 + f64::from(item.quality.unwrap_or(0)) / 100.;
+    let mut max_added = 0;
+    let mut max_percent = 0;
+    let quality = 100 + u64::from(item.quality.unwrap_or(0));
     for (name, range, flat) in [
         ("Armour", &p.armour, "# to Armour"),
         ("Evasion Rating", &p.evasion, "# to Evasion Rating"),
@@ -130,18 +130,20 @@ pub fn defence_bonuses(item: &Item) -> Option<(f64, f64)> {
     ] {
         let Some(range) = range else { continue };
         let &actual = item.defences.get(name)?;
-        let mut added = 0.0;
-        let mut percent = 0.0;
+        let mut added = 0;
+        let mut percent = 0;
+        // The weak-roll checks already require whole local defence bonuses.
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
             if stat.template == flat {
-                added += stat.rolls[0].value;
+                added += stat.rolls[0].value as u64;
             } else if increased_defences(&stat.template).contains(&name) {
-                percent += stat.rolls[0].value;
+                percent += stat.rolls[0].value as u64;
             }
         }
+        // Apply both percentages before rounding half up, even on exact ties.
         let rating =
-            |base: u32| ((f64::from(base) + added) * (1.0 + percent / 100.) * quality).round();
-        if !(rating(range.min)..=rating(range.max)).contains(&f64::from(actual)) {
+            |base: u32| ((u64::from(base) + added) * (100 + percent) * quality + 5000) / 10000;
+        if !(rating(range.min)..=rating(range.max)).contains(&u64::from(actual)) {
             return None;
         }
         max_added = max_added.max(added);
@@ -266,6 +268,9 @@ pub fn inspect<'a>(
     let bundled = Catalogue::bundled();
     if Some(base) != bundled.base(item) {
         return Err(CHANGED);
+    }
+    if base.unresolved_skills {
+        return Err(("protected.skills", "Multiple or unresolved granted skills"));
     }
     let slot = Slot::from_class(&base.item_class)
         .ok_or(("protected.class", "Unsupported equipment class"))?;
@@ -402,7 +407,12 @@ pub fn inspect<'a>(
             Kind::Implicit => {
                 let id = implicits.next().ok_or(UNKNOWN)?;
                 let def = data.modifiers.get(id).ok_or(UNKNOWN)?;
-                if Some(def) != bundled.modifiers.get(id) || !def.matches(block) {
+                if !block.name.is_empty()
+                    || block.tier.is_some()
+                    || !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
+                    || Some(def) != bundled.modifiers.get(id)
+                    || !def.matches(block)
+                {
                     return Err(UNKNOWN);
                 }
             }

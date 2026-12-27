@@ -31,6 +31,11 @@ pub struct Stat {
 }
 
 impl Stat {
+    pub(crate) fn valid_disposal_rolls(&self) -> bool {
+        self.template == "# Life Regeneration per second"
+            || self.rolls.iter().all(|r| r.value.fract() == 0.)
+    }
+
     pub(crate) fn describe(&self) -> String {
         let mut parts = self.template.split('#');
         let mut text = parts.next().unwrap_or_default().to_owned();
