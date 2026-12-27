@@ -1,6 +1,44 @@
 use poe2_classifier::{Action, Catalogue, Profile, Rules, classify_using};
 
 #[test]
+fn collected_drops() {
+    use Action::*;
+    // These are screening judgements for specific copies, not verified prices.
+    let batch = concat!(
+        include_str!("fixtures/queued.txt"),
+        "\n\n",
+        include_str!("fixtures/copied.txt")
+    );
+    let labels = [
+        ("Clinician's Staunching Charm of the Apprentice", Vendor),
+        ("Pandemonium Stone", Review),
+        ("Smouldering Lazuli Ring", Vendor),
+        ("Golem Hunger", Disenchant),
+        ("Hypnotic March", Review),
+        ("Kraken Edge", Disenchant),
+        ("Searing Wand of Victory", Salvage),
+    ];
+    let example = Profile::parse(include_str!("../examples/profile.toml")).unwrap();
+    for (name, profile) in [
+        ("default", Profile::default()),
+        ("example profile", example),
+    ] {
+        let results = classify_using(batch, Catalogue::bundled(), &Rules::default(), &profile);
+        assert_eq!(results.len(), labels.len());
+        let mut filtered = 0;
+        for (result, (item, expected)) in results.iter().zip(&labels) {
+            assert_eq!(result.name, *item);
+            assert_eq!(&result.action, expected, "{result:?}");
+            filtered += usize::from(result.action != Review);
+        }
+        println!(
+            "{name}, collected drops: {filtered} filtered, {} review",
+            results.len() - filtered
+        );
+    }
+}
+
+#[test]
 fn labelled_sample() {
     use Action::*;
     let (bow, tablet) = include_str!("fixtures/real.txt")

@@ -70,7 +70,9 @@ Disposal requires an ordinary item at level **65 through 70**. A single verified
 
 The [rules](src/rules.rs) check every explicit stat. Normally each affix must be T4 or weaker and pass the roll limits. With `allow_moderate_secondary`, one rare affix may instead be a moderate attribute, accuracy, stun threshold, regeneration or recharge roll, or a T2 or weaker on-kill or reduced ailment duration roll within its cap. Two such exceptions force review. A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
-Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, sceptres, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume. A cleanly omitted block can be indistinguishable from an item that never had it. Use complete copies and check recommendations before irreversible actions.
+Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, sceptres, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume.
+
+Use complete copies and check recommendations before irreversible actions. A rare item cut off after four complete affixes can look exactly like a real four-affix rare. For example, removing Kraken Edge's last suffix leaves a valid description with four weak affixes.
 
 ## Profiles and thresholds
 
@@ -116,12 +118,26 @@ The local file is `$XDG_DATA_HOME/poe2-classifier/catalogue.json`, defaulting to
 Use a current stable Rust toolchain, a C compiler and CMake for the TLS dependency. On Linux:
 
 ```sh
-cargo build --release --locked
-install -Dm755 target/release/poe2-classifier ~/.bin/poe2-classifier
+cargo install --path . --locked
 cargo test --locked
 cargo test --locked --test sample -- --nocapture
 ```
 
+`--locked` uses the versions in `Cargo.lock`. Cargo normally installs to `~/.cargo/bin/poe2-classifier`. An older executable earlier on `PATH` can still run when you type `poe2-classifier`. Use the full Cargo path to select this build explicitly. To build without installing, run `cargo build --release --locked`.
+
 To refresh the embedded file for a release, run `--update` with `XDG_DATA_HOME` set to an empty temporary directory. Inspect `--data-version` using the same directory. Review data changes, copy its `poe2-classifier/catalogue.json` to `data/catalogue.json`, rebuild and rerun the tests. Check new labels manually before widening any disposal rule.
 
-The [labelled sample](tests/sample.rs) uses two real inputs and seven synthetic cases. The default rules filtered one real item and three synthetic items. Five went to review. The example profile protected one additional ring. Neither run disposed of an item labelled for review. This small regression sample cannot establish accuracy on live drops.
+## Collected drops
+
+The [sample tests](tests/sample.rs) replay seven collected descriptions from [queued.txt](tests/fixtures/queued.txt) and [copied.txt](tests/fixtures/copied.txt). At revision `adc7ff1`, the classifier sent all seven to review. With the new rules, both the default run and the example profile gave these recommendations:
+
+| Action | Items | Reason |
+|---|---|---|
+| `VENDOR` | Clinician's Staunching Charm of the Apprentice | One use per refill despite the duration bonus |
+| `VENDOR` | Smouldering Lazuli Ring | One T8 added fire damage prefix |
+| `DISENCHANT` | Golem Hunger, Kraken Edge | 95.2 and 157.6 raw DPS respectively, weak damage rolls, no open prefixes |
+| `SALVAGE` | Searing Wand of Victory | One T7 life-on-kill suffix and 10% quality |
+| `REVIEW` | Hypnotic March | 160 energy shield and room for movement speed |
+| `REVIEW` | Pandemonium Stone | Jewel |
+
+The older sample keeps two real items and seven synthetic cases separate. Defaults filtered one of the two real items and three synthetic items. The example profile kept one more synthetic ring for review. These hand-labelled examples check for regressions. They cannot establish market value or predict how often future drops will need review.
