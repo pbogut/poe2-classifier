@@ -21,12 +21,8 @@ struct Cli {
     /// Skip the local decision log for this invocation.
     #[arg(long)]
     no_history: bool,
-    /// External TOML profile with additional review criteria.
-    #[arg(long)]
-    profile: Option<PathBuf>,
-    /// Full TOML rules file to use instead of the bundled thresholds.
-    #[arg(long)]
-    rules: Option<PathBuf>,
+    #[command(flatten)]
+    settings: Settings,
     /// Fetch, validate and atomically install RePoE data.
     #[arg(long, exclusive = true)]
     update: bool,
@@ -35,17 +31,41 @@ struct Cli {
     data_version: bool,
 }
 
+#[derive(clap::Args)]
+struct Settings {
+    /// External TOML profile with additional review criteria.
+    #[arg(long)]
+    profile: Option<PathBuf>,
+    /// Full TOML rules file to use instead of the bundled thresholds.
+    #[arg(long)]
+    rules: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Summarize logged decisions. Use --rule to inspect individual items.
     History(history::Selection),
+    /// Compare saved actions with current settings. Defaults to bundled rules and no profile.
+    Replay {
+        #[command(flatten)]
+        selection: history::Selection,
+        #[command(flatten)]
+        settings: Settings,
+    },
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    if let Some(Command::History(selection)) = cli.command {
-        return Ok(history::show(&selection, io::stdout().lock())?);
-    }
+    let (settings, replay) = match cli.command {
+        Some(Command::History(selection)) => {
+            return Ok(history::show(&selection, io::stdout().lock())?);
+        }
+        Some(Command::Replay {
+            selection,
+            settings,
+        }) => (settings, Some(selection)),
+        None => (cli.settings, None),
+    };
     if cli.update {
         return update::run();
     }
@@ -58,14 +78,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         update::version(&data, source);
         return Ok(());
     }
-    let profile = match &cli.profile {
+    let profile = match &settings.profile {
         Some(path) => Profile::parse(&std::fs::read_to_string(path)?)?,
         None => Profile::default(),
     };
-    let rules = match &cli.rules {
+    let rules = match &settings.rules {
         Some(path) => Rules::parse(&std::fs::read_to_string(path)?)?,
         None => Rules::default(),
     };
+    if let Some(selection) = replay {
+        return Ok(history::replay(
+            &selection,
+            &data,
+            &rules,
+            &profile,
+            io::stdout().lock(),
+        )?);
+    }
     let input = match cli.text {
         Some(text) => text,
         None => {
@@ -82,8 +111,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &items,
             &results,
             &data,
-            cli.profile.as_deref(),
-            cli.rules.as_deref(),
+            settings.profile.as_deref(),
+            settings.rules.as_deref(),
         )
     {
         eprintln!("Could not save classifier history: {error}");

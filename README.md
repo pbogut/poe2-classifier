@@ -56,6 +56,17 @@ poe2-classifier history --since 7d --rule review.unmatched
 
 The first command counts actions and ranks `REVIEW` rules by frequency. Use a rule ID from that list in the second command to see the original items, reasons and log line numbers. `--since` accepts rolling windows in hours, days or weeks, such as `12h`, `7d` and `2w`. Omit it for all history. The report skips unreadable records with a warning and leaves the log intact.
 
+To test a change, copy `config/rules.toml`, adjust a threshold, then run:
+
+```sh
+poe2-classifier replay --since 7d --rules my-rules.toml
+poe2-classifier replay --since 7d --rule review.unmatched --rules my-rules.toml --profile examples/profile.toml
+```
+
+Replay compares the logged decisions with the current classifier and catalogue. It prints each changed action with the item and both explanations, then shows the review count before and after. `--rule` filters by the original rule. Replay never appends to history or changes your settings.
+
+The defaults are bundled rules and no profile. Pass your usual `--profile` if you want to keep those checks. Saved paths are labels only. Replay never loads a file named in the log. Check the items leaving `REVIEW` before adopting new thresholds. Fewer reviews alone cannot tell you whether the new decisions are correct.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.

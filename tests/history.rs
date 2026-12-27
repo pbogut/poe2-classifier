@@ -25,6 +25,68 @@ fn run(tmp: &TempDir, args: &[&str]) -> String {
 }
 
 #[test]
+fn replay_compares_against_explicit_settings_without_rewriting_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join(LOG);
+    assert!(run(&tmp, &["replay"]).contains("Replayed: 0"));
+    assert!(!log.exists());
+    let strict = tmp.path().join("strict.toml");
+    fs::write(
+        &strict,
+        include_str!("../config/rules.toml").replace("max_attack_dps = 100", "max_attack_dps = 90"),
+    )
+    .unwrap();
+    let settings = [
+        "--rules",
+        strict.to_str().unwrap(),
+        "--profile",
+        "examples/profile.toml",
+    ];
+    let batch = format!("{REAL}\n{RING}");
+    run(&tmp, &[&["--text", &batch][..], &settings].concat());
+    let original = fs::read(&log).unwrap();
+    let same = run(&tmp, &[&["replay"][..], &settings].concat());
+    assert!(same.contains("Replayed: 3\nChanged actions: 0\nREVIEW: 3 -> 3"));
+    assert!(!same.contains("Item Class:"));
+    fs::remove_file(strict).unwrap();
+    let replay = run(&tmp, &["replay", "--since", "2w"]);
+    assert!(replay.contains("#1 · REVIEW -> VENDOR · Crackling Greatbow"));
+    assert!(
+        replay.contains("Was: 92.95 raw DPS exceeds the disposal limit of 90 [review.unmatched]")
+    );
+    assert!(replay.contains("[weapon.low_dps]"));
+    assert!(replay.contains("#3 · REVIEW -> DISENCHANT · Ash Spiral"));
+    assert!(replay.contains("Original profile: examples/profile.toml"));
+    assert!(replay.contains("Replayed: 3\nChanged actions: 2\nREVIEW: 3 -> 1\nLeft REVIEW: 2"));
+    assert_eq!(replay.matches("Item Class:").count(), 2);
+    assert!(!replay.contains("Temple Tablet"));
+    let filtered = run(&tmp, &["replay", "--rule", "profile.match"]);
+    assert!(filtered.contains("Replayed: 1\nChanged actions: 1"));
+    assert!(!filtered.contains("Greatbow"));
+    assert_eq!(original, fs::read(log).unwrap());
+}
+
+#[test]
+fn replay_counts_new_reviews_and_skips_records_without_a_single_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    run(&tmp, &["--text", RING]);
+    let log = tmp.path().join(LOG);
+    let original = fs::read_to_string(&log).unwrap();
+    let mut row: Value = serde_json::from_str(&original).unwrap();
+    row["text"] = REAL.into();
+    fs::write(&log, format!("{row}\n{original}")).unwrap();
+    let output = command(&tmp)
+        .args(["replay", "--profile", "examples/profile.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Skipping history line 1"));
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("DISENCHANT -> REVIEW · Ash Spiral"));
+    assert!(report.contains("Replayed: 1\nChanged actions: 1\nREVIEW: 0 -> 1\nLeft REVIEW: 0"));
+}
+
+#[test]
 fn history_counts_occurrences_and_inspects_one_rule_without_writing() {
     let tmp = tempfile::tempdir().unwrap();
     let log = tmp.path().join(LOG);

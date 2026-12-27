@@ -1,4 +1,4 @@
-use poe2_classifier::{Action, Catalogue, Classification, Item};
+use poe2_classifier::{Action, Catalogue, Classification, Item, Profile, Rules, classify_using};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
@@ -129,6 +129,8 @@ fn duration(value: &str) -> Result<u64, &'static str> {
 #[derive(Deserialize)]
 struct Saved {
     timestamp: u64,
+    profile: Option<String>,
+    rules: Option<String>,
     text: String,
     name: String,
     action: Action,
@@ -208,4 +210,56 @@ pub fn show(selection: &Selection, mut out: impl Write) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub fn replay(
+    selection: &Selection,
+    catalogue: &Catalogue,
+    rules: &Rules,
+    profile: &Profile,
+    mut out: impl Write,
+) -> io::Result<()> {
+    let mut total = 0usize;
+    let mut changed = 0usize;
+    let mut before = 0usize;
+    let mut after = 0usize;
+    let mut left_review = 0usize;
+    selection.for_each(|number, saved| {
+        let results = classify_using(&saved.text, catalogue, rules, profile);
+        let [current] = results.as_slice() else {
+            eprintln!("Skipping history line {number}: expected one item");
+            return Ok(());
+        };
+        total += 1;
+        before += usize::from(saved.action == Action::Review);
+        after += usize::from(current.action == Action::Review);
+        if current.action != saved.action {
+            changed += 1;
+            left_review += usize::from(saved.action == Action::Review);
+            writeln!(
+                out,
+                "#{number} · {} -> {} · {}",
+                saved.action, current.action, saved.name
+            )?;
+            if let Some(path) = saved.profile {
+                writeln!(out, "Original profile: {path}")?;
+            }
+            if let Some(path) = saved.rules {
+                writeln!(out, "Original rules: {path}")?;
+            }
+            writeln!(out, "Was: {} [{}]", saved.reasons.join("; "), saved.rule)?;
+            writeln!(
+                out,
+                "Now: {} [{}]",
+                current.reasons.join("; "),
+                current.rule
+            )?;
+            writeln!(out, "{}\n", saved.text.trim_end())?;
+        }
+        Ok(())
+    })?;
+    writeln!(out, "Replayed: {total}")?;
+    writeln!(out, "Changed actions: {changed}")?;
+    writeln!(out, "REVIEW: {before} -> {after}")?;
+    writeln!(out, "Left REVIEW: {left_review}")
 }
