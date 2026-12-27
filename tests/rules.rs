@@ -346,7 +346,7 @@ fn low_level_magic_still_needs_verified_weak_rolls() {
         [
             "armour.weak",
             "protected.implicit",
-            "protected.properties",
+            "protected.implicit", // Medallion Trap has 12% critical chance before any rolls.
             "general.combination",
             "weapon.low_dps",
             "review.unmatched",

@@ -86,6 +86,8 @@ pub(crate) struct Isolated {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Attack {
+    #[serde(default)]
+    pub allow_base_critical: bool,
     pub max_spear_dps: u16,
     pub max_dagger_dps: u16,
     pub max_crossbow_dps: u16,

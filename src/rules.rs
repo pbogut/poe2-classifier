@@ -329,7 +329,14 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal, isolated: bool) -> 
         | "Adds # to # Cold Damage"
         | "Adds # to # Lightning Damage"
         | "Adds # to # Fire Damage" => r.max_added_hit,
+        "#% increased Attack Speed" if slot.attack_weapon() && r.allow_utility_rolls => {
+            return secondary(r.max_attack_speed, r.max_attack_speed.min(13), 3);
+        }
         "#% increased Attack Speed" => r.max_attack_speed,
+        "#% to Critical Damage Bonus" if slot.attack_weapon() && r.allow_utility_rolls => 16,
+        "Grants # Life per Enemy Hit" if r.allow_utility_rolls && tier >= 2 && within(4) => {
+            return Strength::Weak;
+        }
         "#% increased Physical Damage" if slot.attack_weapon() => {
             r.attack.as_ref().map_or(0, |a| a.max_physical_percent)
         }
@@ -348,6 +355,9 @@ fn strength(stat: &Stat, tier: u8, slot: Slot, r: &Disposal, isolated: bool) -> 
         | "Adds # to # Lightning damage to Attacks"
         | "Adds # to # Physical Damage to Attacks" => r.max_added_hit.min(15),
         "# to Accuracy Rating" if r.allow_utility_rolls && within(40) => return Strength::Weak,
+        "# to Accuracy Rating" if slot.attack_weapon() && r.allow_utility_rolls => {
+            return secondary(170, 350, 3);
+        }
         "# to Accuracy Rating" | "# to Stun Threshold" => return secondary(170, 250, 3),
         "# Life Regeneration per second" => return secondary(13, 18, 3),
         "#% reduced Attribute Requirements" | "#% increased Light Radius" => 55,
@@ -544,7 +554,7 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         if !crate::equipment::consistent_attack(item) {
             return Some(Decision::review(
                 "protected.damage",
-                "Displayed damage, critical chance or speed does not match local rolls",
+                "Displayed damage, critical chance, speed or reload time does not match local rolls",
             ));
         }
         if r.attack

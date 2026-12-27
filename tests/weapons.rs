@@ -4,6 +4,130 @@ const COPIED: &str = include_str!("fixtures/copied.txt");
 const DEFAULTS: &str = include_str!("../config/rules.toml");
 
 #[test]
+fn high_innate_critical_chance_is_distinct_from_a_local_bonus() {
+    let staff = r#"Item Class: Quarterstaves
+Rarity: Rare
+Carrion Spell
+Sinister Quarterstaff
+--------
+Physical Damage: 79-123 (augmented)
+Critical Hit Chance: 13.00%
+Attacks per Second: 1.30
+Item Level: 67
+--------
+{ Prefix Modifier "Annealed" (Tier: 4) }
+Adds 25(17-27) to 33(30-45) Physical Damage
+{ Prefix Modifier "Hunter's" (Tier: 3) }
++339(237-346) to Accuracy Rating
+{ Suffix Modifier "of the Proficient" (Tier: 1) }
+35% reduced Attribute Requirements
+{ Suffix Modifier "of Victory" (Tier: 7) }
+Gain 9(7-9) Life per enemy killed
+{ Suffix Modifier "of the Arid" (Tier: 3) }
+Leeches 6.71(6-6.9)% of Physical Damage as Mana"#;
+    assert_eq!(classify(staff)[0].action, Action::Disenchant);
+    for changed in [
+        staff.replace("13.00%", "13.01%"),
+        staff.replace("13.00%", "10%"),
+        staff.replace("79-123", "78-123"),
+        staff.replace("6.71(", "6.713("),
+    ] {
+        assert_eq!(classify(&changed)[0].action, Action::Review);
+    }
+    for flag in [
+        "allow_base_critical",
+        "allow_moderate_secondary",
+        "allow_utility_rolls",
+    ] {
+        let strict = Rules::parse(&DEFAULTS.replace(&format!("{flag} = true"), "")).unwrap();
+        let result = classify_using(staff, Catalogue::bundled(), &strict, &Profile::default());
+        assert_eq!(result[0].action, Action::Review, "{flag}");
+    }
+}
+
+#[test]
+fn low_dps_weapons_need_the_exact_base_implicit() {
+    let bow = r#"Item Class: Bows
+Rarity: Magic
+Double Limb Bow of the Talented
+--------
+Physical Damage: 37-55
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+Item Level: 66
+--------
+{ Implicit Modifier }
+Repeatable Attacks have 22(20-25)% chance to Repeat an additional time
+{ Suffix Modifier "of the Talented" (Tier: 3) }
+25% reduced Attribute Requirements"#;
+    assert_eq!(classify(bow)[0].action, Action::Vendor);
+    let staff = bow
+        .replace("Bows", "Quarterstaves")
+        .replace("Double Limb Bow", "Aeonic Quarterstaff")
+        .replace("37-55", "49-82")
+        .replace("5.00%", "10.00%")
+        .replace("1.15", "1.30\nSockets: S S")
+        .replace(
+            "Repeatable Attacks have 22(20-25)% chance to Repeat an additional time",
+            "You can apply an additional Curse",
+        );
+    assert_eq!(classify(&staff)[0].action, Action::Salvage);
+    for changed in [
+        bow.replace("22(", "26("),
+        bow.replace("time", "target"),
+        bow.replace("Item Level:", "Reload Time: 0.95\nItem Level:"),
+        staff.replace("Curse", "Mark"),
+    ] {
+        assert_eq!(classify(&changed)[0].action, Action::Review);
+    }
+}
+
+#[test]
+fn reload_time_must_match_the_crossbow_and_speed() {
+    let crossbow = r#"Item Class: Crossbows
+Rarity: Rare
+Chimeric Core
+Esoteric Crossbow
+--------
+Physical Damage: 56-117 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.62 (augmented)
+Reload Time: 0.85 (augmented)
+Item Level: 65
+--------
+{ Implicit Modifier }
+18(15-20)% chance to double Projectiles of Merging Skills
+{ Prefix Modifier "Annealed" (Tier: 4) }
+Adds 27(17-27) to 30(30-45) Physical Damage
+{ Suffix Modifier "of Regrowth" (Tier: 2) }
+Grants 4 Life per Enemy Hit
+{ Suffix Modifier "of the Remora" (Tier: 3) }
+Leeches 7.2(7-7.9)% of Physical Damage as Life
+{ Suffix Modifier "of Mastery" (Tier: 3) }
+12(11-13)% increased Attack Speed"#;
+    assert_eq!(classify(crossbow)[0].action, Action::Disenchant);
+    let plain = crossbow
+        .replace("1.62 (augmented)", "1.45")
+        .replace("0.85 (augmented)", "0.95")
+        .replace("of Mastery\" (Tier: 3)", "of Anger\" (Tier: 5)")
+        .replace(
+            "12(11-13)% increased Attack Speed",
+            "+12(12-13)% to Critical Damage Bonus",
+        );
+    assert_eq!(classify(&plain)[0].action, Action::Disenchant);
+    for changed in [
+        crossbow.replace("0.85", "0.95"),
+        crossbow.replace("0.85", "0.850"),
+        crossbow.replace("Reload Time: 0.85 (augmented)\n", ""),
+        crossbow.replace("Item Level:", "Reload Time: 0.85\nItem Level:"),
+        crossbow.replace("Merging", "Projectile"),
+        crossbow.replace("1.62", "1.61"),
+    ] {
+        assert_eq!(classify(&changed)[0].action, Action::Review);
+    }
+}
+
+#[test]
 fn copied_staff_and_bow_are_reviewed_for_their_rolls() {
     let items = classify(include_str!("fixtures/levels.txt"));
     let bow = items.iter().find(|r| r.name == "Dragon Barrage").unwrap();

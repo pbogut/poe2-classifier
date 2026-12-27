@@ -58,6 +58,8 @@ max_staff_cast_speed = 18
 
 # These replace max_attack_dps for the named classes.
 [disposal.attack]
+# An exact match to the base's own critical chance can exceed the display cap.
+allow_base_critical = true
 max_spear_dps = 170
 max_dagger_dps = 110
 max_crossbow_dps = 150

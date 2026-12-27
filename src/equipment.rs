@@ -185,6 +185,23 @@ fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
     Some(damage)
 }
 
+// RePoE omits reload times. Base hundredths from PoB2 Data/Bases/crossbow.lua.
+fn consistent_reload(item: &Item, base: &Base, speed: f64) -> bool {
+    let Some(actual) = item.reload_hundredths else {
+        // Older copies of plain crossbows can omit the reload line.
+        return base.item_class != "Crossbow" || base.implicits.is_empty();
+    };
+    let hundredths = match item.base.as_deref() {
+        Some("Esoteric Crossbow" | "Extravagant Crossbow") => 95,
+        Some("Dedalian Crossbow") => 85,
+        Some("Makeshift Crossbow") => 80,
+        Some("Painted Crossbow") => 60,
+        Some("Robust Crossbow" | "Stout Crossbow" | "Sturdy Crossbow") => 75,
+        _ => return false,
+    };
+    f64::from(actual) == (100. * f64::from(hundredths) / speed).round()
+}
+
 // Only called for disposal candidates with supported local rolls.
 // The displayed DPS calculation is independent of this consistency check.
 pub fn consistent_attack(item: &Item) -> bool {
@@ -230,6 +247,7 @@ pub fn consistent_attack(item: &Item) -> bool {
     let range = damage.get_mut("physical").unwrap();
     *range = (scale(range.0), scale(range.1));
     item.damage == damage
+        && consistent_reload(item, base, speed)
         && item.critical_chance == Some((f64::from(crit) * critical / 100.).round() / 100.)
         && item.aps_hundredths == Some((1000. * speed / f64::from(ms)).round() as u32)
 }
@@ -313,9 +331,14 @@ pub fn inspect<'a>(
         Some(a) => a.max_displayed_critical_percent,
         None => 10,
     };
+    let innate = base
+        .properties
+        .critical_strike_chance
+        .map(|n| f64::from(n) / 100.);
     if item
         .critical_chance
         .is_some_and(|chance| chance > f64::from(max_critical))
+        && !(attack.is_some_and(|a| a.allow_base_critical) && item.critical_chance == innate)
     {
         return Err(("protected.properties", "High critical hit chance"));
     }
@@ -326,7 +349,13 @@ pub fn inspect<'a>(
                 attack_skill(id).is_none()
                     && !matches!(
                         id.as_str(),
-                        "BowImplicitMaximumQualityReducedRange1" | "BowImplicitMarkLimit1" | DIRK
+                        "BowImplicitMaximumQualityReducedRange1"
+                            | "BowImplicitMarkLimit1"
+                            | "BowImplicitRepeatChance1"
+                            | "QuarterstaffImplicitCurseLimit1"
+                            | "CrossbowImplicitMergingDoubleProjectiles1"
+                            | "CrossbowImplicitAimedShot1"
+                            | DIRK
                     )
             }))
     {

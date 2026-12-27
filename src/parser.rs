@@ -14,6 +14,7 @@ pub struct Item {
     pub sockets: Option<usize>,
     pub damage: BTreeMap<String, (u32, u32)>,
     pub aps_hundredths: Option<u32>,
+    pub reload_hundredths: Option<u32>,
     pub critical_chance: Option<f64>,
     pub granted_skill: Option<String>,
     pub defences: BTreeMap<String, u32>,
@@ -72,16 +73,23 @@ impl Item {
                 }
                 self.sockets = Some(count);
             }
-            "Attacks per Second" => {
+            "Attacks per Second" | "Reload Time" => {
                 let (whole, frac) = value.split_once('.').unwrap_or((value, ""));
                 if whole.is_empty() || frac.len() > 2 || !frac.bytes().all(|c| c.is_ascii_digit()) {
                     return None;
                 }
-                let aps = format!("{whole}{frac:0<2}").parse::<u32>().ok()?;
-                if !(1..=10000).contains(&aps) {
+                let hundredths = format!("{whole}{frac:0<2}").parse::<u32>().ok()?;
+                if !(1..=10000).contains(&hundredths) {
                     return None;
                 }
-                self.aps_hundredths = Some(aps);
+                if key == "Reload Time" {
+                    if self.class != "Crossbows" && self.class != "Crossbow" {
+                        return None;
+                    }
+                    self.reload_hundredths = Some(hundredths);
+                } else {
+                    self.aps_hundredths = Some(hundredths);
+                }
             }
             "Physical Damage" | "Lightning Damage" | "Fire Damage" | "Cold Damage"
             | "Chaos Damage" => {
