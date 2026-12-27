@@ -81,6 +81,43 @@ fn malformed_fields_do_not_disappear() {
 }
 
 #[test]
+fn diagnostics_distinguish_missing_fields_and_bad_modifiers() {
+    let missing = poe2_classifier::classify("Item Class: Boots\nRarity:");
+    assert_eq!(missing[0].rule, "protected.rarity");
+    assert_eq!(
+        missing[0].reasons[0],
+        r#"Expected Rarity on line 2: "Rarity:""#
+    );
+    for (from, to, reason) in [
+        ("Item Level: 65", "", "Missing Item Level"),
+        (
+            "Tier: 7",
+            "Tier: ?",
+            "Unrecognised modifier header on line 18",
+        ),
+        (
+            "41(36-52)",
+            "53(36-52)",
+            "Invalid modifier roll or range on line 19",
+        ),
+        (
+            "Item Level: 65",
+            "Item Level: 65\nItem Level: 66",
+            "Duplicate item property on line 13",
+        ),
+        (
+            "Adds 1(1-2) to 41(36-52) Lightning Damage",
+            "",
+            "No stats for modifier on line 18",
+        ),
+    ] {
+        let items = parse(&REAL.replace(from, to));
+        let issue = items[0].issue.as_deref().unwrap();
+        assert!(issue.starts_with(reason), "{issue}");
+    }
+}
+
+#[test]
 fn blank_lines_and_surrounding_text() {
     let bow = REAL.split("\n\n").next().unwrap();
     let text = format!(

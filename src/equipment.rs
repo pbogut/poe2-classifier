@@ -49,12 +49,12 @@ pub struct Equipment {
     pub open_suffixes: usize,
 }
 
-pub type Protection = (&'static str, &'static str);
-const UNKNOWN: Protection = (
+pub type Protection<'a> = (&'static str, &'a str);
+const UNKNOWN: Protection<'static> = (
     "protected.modifier",
     "Unrecognised or inconsistent modifier",
 );
-const CHANGED: Protection = ("protected.changed", "Catalogue definition needs review");
+const CHANGED: Protection<'static> = ("protected.changed", "Catalogue definition needs review");
 
 // For the ordinary bases and simple rolls accepted by the disposal rules,
 // require the displayed defences to agree with the base and local bonuses.
@@ -150,7 +150,7 @@ pub fn consistent_attack(item: &Item) -> bool {
         && item.aps_hundredths == Some((1000. * speed / f64::from(ms)).round() as u32)
 }
 
-pub fn inspect(item: &Item, data: &Catalogue) -> Result<Equipment, Protection> {
+pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protection<'a>> {
     if matches!(
         item.class.as_str(),
         "Tablet" | "Tablets" | "Precursor Tablets"
@@ -158,12 +158,14 @@ pub fn inspect(item: &Item, data: &Catalogue) -> Result<Equipment, Protection> {
         return Err(("protected.tablet", "Protected tablet"));
     }
     if !matches!(item.rarity.as_str(), "Magic" | "Rare") {
-        return Err((
-            "protected.rarity",
-            "Only ordinary magic and rare gear is supported",
-        ));
+        let reason = if item.rarity.is_empty() {
+            item.issue.as_deref().unwrap_or("Missing Rarity")
+        } else {
+            "Only ordinary magic and rare gear is supported"
+        };
+        return Err(("protected.rarity", reason));
     }
-    if let Some(issue) = item.issue {
+    if let Some(issue) = item.issue.as_deref() {
         return Err(("protected.incomplete", issue));
     }
     let level = item

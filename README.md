@@ -41,6 +41,8 @@ REVIEW · Temple Tablet · Protected tablet [protected.tablet]
 
 Branch on `action` and `rule`. Reason wording can change. `base`, DPS and available affix counts can be `null`. Counts describe the blocks parsed, even if a later check fails. Malformed items with a header get `REVIEW`. Command errors such as an unreadable profile return a nonzero exit code. Diagnostics go to stderr. A caller should keep the original input on error, missing results or `REVIEW`.
 
+For `protected.incomplete`, the reason identifies the first parsing problem. If a line caused it, the reason quotes that line and gives its number in the full input, counting from 1. Missing fields are named directly.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.

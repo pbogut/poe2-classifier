@@ -48,6 +48,33 @@ fn no_items_is_an_empty_batch() {
 }
 
 #[test]
+fn incomplete_items_report_the_first_problem_in_the_original_batch() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    let invalid = bow
+        .replace("Item Level: 65", "Sockets: X\nItem Level: oops")
+        .replace("Tier: 7", "Tier: ?");
+    let batch = format!("{bow}\n\n{invalid}").replace('\n', "\r\n");
+    let expected = r#"Invalid or unsupported item property on line 34: "Sockets: X""#;
+    for json in [true, false] {
+        let mut cmd = command();
+        if json {
+            cmd.arg("--json");
+        }
+        let output = cmd.args(["--text", &batch]).output().unwrap();
+        assert!(output.status.success() && output.stderr.is_empty());
+        if json {
+            let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(rows[1]["action"], "REVIEW");
+            assert_eq!(rows[1]["rule"], "protected.incomplete");
+            assert_eq!(rows[1]["reasons"][0], expected);
+            assert_eq!(rows[1]["stats"]["suffixes"], 1);
+        } else {
+            assert!(String::from_utf8_lossy(&output.stdout).contains(expected));
+        }
+    }
+}
+
+#[test]
 fn offline_data_version_and_invalid_cache() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("poe2-classifier");

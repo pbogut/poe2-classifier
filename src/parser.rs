@@ -15,7 +15,19 @@ pub struct Item {
     pub critical_chance: Option<f64>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
-    pub issue: Option<&'static str>,
+    pub issue: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct Line<'a> {
+    number: usize,
+    text: &'a str,
+}
+
+impl Line<'_> {
+    fn error(self, reason: &str) -> String {
+        format!("{reason} on line {}: {:?}", self.number, self.text)
+    }
 }
 
 impl Item {
@@ -94,38 +106,70 @@ impl Item {
         Some(())
     }
 
-    fn read_body(&mut self, lines: &[&str]) -> Option<()> {
-        let mut in_block = false;
+    fn read_body(&mut self, lines: &[Line<'_>]) {
+        let mut header: Option<Line<'_>> = None;
         let mut seen = HashSet::new();
-        let mut complete = true;
         for &line in lines {
-            if separator(line) {
-                in_block = false;
-            } else if line.starts_with('{') {
-                let modifier = Modifier::header(line);
-                in_block = modifier.is_some();
-                complete &= in_block;
-                self.modifiers.extend(modifier);
-            } else if in_block {
-                let stat = Stat::parse(line);
-                complete &= stat.is_some();
-                self.modifiers.last_mut()?.stats.extend(stat);
+            let text = line.text;
+            let divider = separator(text);
+            if divider || text.starts_with('{') {
+                if let Some(previous) = header.take() {
+                    self.check_block(previous);
+                }
+                if divider {
+                    continue;
+                }
+                if let Some(modifier) = Modifier::header(text) {
+                    if matches!(modifier.kind, Kind::Prefix | Kind::Suffix)
+                        && (modifier.tier.is_none() || modifier.name.is_empty())
+                    {
+                        self.issue
+                            .get_or_insert_with(|| line.error("Missing modifier name or tier"));
+                    }
+                    self.modifiers.push(modifier);
+                    header = Some(line);
+                } else {
+                    self.issue
+                        .get_or_insert_with(|| line.error("Unrecognised modifier header"));
+                }
+                continue;
+            }
+            // Keep the first diagnostic but still count later modifier blocks.
+            let problem = if header.is_some() {
+                match Stat::parse(text) {
+                    Some(stat) => {
+                        self.modifiers.last_mut().unwrap().stats.push(stat);
+                        continue;
+                    }
+                    None => "Invalid modifier roll or range",
+                }
+            } else if let Some((key, value)) = text.split_once(": ") {
+                if !seen.insert(key) {
+                    "Duplicate item property"
+                } else if self.property(key, value).is_none() {
+                    "Invalid or unsupported item property"
+                } else {
+                    continue;
+                }
             } else {
-                complete &= line.split_once(": ").is_some_and(|(key, value)| {
-                    seen.insert(key) && self.property(key, value).is_some()
-                });
-            }
+                "Unrecognised item line"
+            };
+            self.issue.get_or_insert_with(|| line.error(problem));
         }
-        self.level?;
-        for modifier in &self.modifiers {
-            if modifier.stats.is_empty()
-                || (matches!(modifier.kind, Kind::Prefix | Kind::Suffix)
-                    && (modifier.tier.is_none() || modifier.name.is_empty()))
-            {
-                return None;
-            }
+        if let Some(previous) = header {
+            self.check_block(previous);
         }
-        complete.then_some(())
+        if self.level.is_none() {
+            self.issue
+                .get_or_insert_with(|| "Missing Item Level".into());
+        }
+    }
+
+    fn check_block(&mut self, header: Line<'_>) {
+        if self.modifiers.last().is_some_and(|m| m.stats.is_empty()) {
+            self.issue
+                .get_or_insert_with(|| header.error("No stats for modifier"));
+        }
     }
 
     fn magic_base(&self) -> Option<String> {
@@ -180,7 +224,7 @@ pub(crate) fn special_state(text: &str) -> bool {
     })
 }
 
-fn parse_one(lines: &[&str]) -> Item {
+fn parse_one(lines: &[&str], offset: usize) -> Item {
     // Only trim a separate prose paragraph after the last item-like line.
     let last = lines
         .iter()
@@ -199,40 +243,50 @@ fn parse_one(lines: &[&str]) -> Item {
         .iter()
         .enumerate()
         .take_while(|(i, s)| *i <= last || !s.is_empty())
-        .map(|(_, &s)| s)
-        .filter(|s| !s.is_empty())
+        .filter(|(_, s)| !s.is_empty())
+        .map(|(i, &text)| Line {
+            number: offset + i + 1,
+            text,
+        })
         .collect();
-    let class = lines[0].trim_start_matches("Item Class:").trim();
+    let class = lines[0].text.trim_start_matches("Item Class:").trim();
     let rarity = lines
         .get(1)
-        .and_then(|s| s.strip_prefix("Rarity: "))
+        .and_then(|s| s.text.strip_prefix("Rarity: "))
         .unwrap_or("");
     let end = lines
         .iter()
-        .position(|s| separator(s))
+        .position(|s| separator(s.text))
         .unwrap_or(lines.len());
     let names = lines.get(2..end).unwrap_or_default();
     let mut item = Item {
         class: class.into(),
         rarity: rarity.into(),
-        name: names.first().copied().unwrap_or(class).into(),
+        name: names.first().map_or(class, |s| s.text).into(),
         ..Item::default()
     };
-    if class.is_empty()
-        || rarity.is_empty()
-        || names.is_empty()
-        || names.len() > 2
-        || item.read_body(&lines[end..]).is_none()
-    {
-        item.issue = Some("Incomplete or unrecognised item data");
-    }
+    item.issue = if class.is_empty() {
+        Some(lines[0].error("Missing item class"))
+    } else if rarity.is_empty() {
+        Some(match lines.get(1) {
+            Some(line) => line.error("Expected Rarity"),
+            None => format!("Missing Rarity after line {}", lines[0].number),
+        })
+    } else if names.is_empty() {
+        Some(format!("Missing item name after line {}", lines[1].number))
+    } else if names.len() > 2 {
+        Some(names[2].error("Unexpected item header"))
+    } else {
+        None
+    };
+    item.read_body(&lines[end..]);
     item.base = match (rarity, names) {
         ("Magic", [_]) => item.magic_base(),
-        ("Rare" | "Unique", [_, base]) | ("Normal", [base]) => Some((*base).to_owned()),
+        ("Rare" | "Unique", [_, base]) | ("Normal", [base]) => Some(base.text.to_owned()),
         _ => None,
     };
-    if item.base.is_none() {
-        item.issue = Some("Could not identify base from the item header and affixes");
+    if item.base.is_none() && item.issue.is_none() {
+        item.issue = Some(names[0].error("Could not identify base from name and affixes"));
     }
     item
 }
@@ -248,13 +302,13 @@ pub fn parse(input: &str) -> Vec<Item> {
     for (i, line) in lines.iter().enumerate() {
         if line.starts_with("Item Class:") {
             if let Some(from) = start {
-                items.push(parse_one(&lines[from..i]));
+                items.push(parse_one(&lines[from..i], from));
             }
             start = Some(i);
         }
     }
     if let Some(from) = start {
-        items.push(parse_one(&lines[from..]));
+        items.push(parse_one(&lines[from..], from));
     }
     items
 }
