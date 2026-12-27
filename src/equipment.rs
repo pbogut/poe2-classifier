@@ -269,8 +269,11 @@ pub fn inspect<'a>(
     }
     let slot = Slot::from_class(&base.item_class)
         .ok_or(("protected.class", "Unsupported equipment class"))?;
-    if !(65..=70).contains(&level) || base.drop_level > u16::from(level) {
-        return Err(("protected.level", "Outside supported item levels"));
+    if base.drop_level > u16::from(level) {
+        return Err((
+            "protected.level",
+            "Item level is below the base's minimum drop level",
+        ));
     }
     if item.base.as_deref().is_some_and(|s| {
         s.starts_with("Runeforged ") || s.starts_with("Runemastered ") || s.starts_with("[DNT")
@@ -310,6 +313,16 @@ pub fn inspect<'a>(
         .is_some_and(|chance| chance > f64::from(max_critical))
     {
         return Err(("protected.properties", "High critical hit chance"));
+    }
+    if slot.attack_weapon()
+        && (base.skill.is_some()
+            || !base.tags.iter().any(|t| t == "weapon")
+            || base.implicits.iter().any(|id| {
+                attack_skill(id).is_none()
+                    && !matches!(id.as_str(), "BowImplicitMaximumQualityReducedRange1" | DIRK)
+            }))
+    {
+        return Err(("protected.implicit", "Special weapon base or implicit"));
     }
     let mut implicits = base.implicits.iter();
     let expected_skill = base.implicits.first().and_then(|id| attack_skill(id));
@@ -354,15 +367,6 @@ pub fn inspect<'a>(
     }
     if slot.attack_weapon() {
         let p = &base.properties;
-        if base.skill.is_some()
-            || !base.tags.iter().any(|t| t == "weapon")
-            || base.implicits.iter().any(|id| {
-                attack_skill(id).is_none()
-                    && !matches!(id.as_str(), "BowImplicitMaximumQualityReducedRange1" | DIRK)
-            })
-        {
-            return Err(("protected.implicit", "Special weapon base or implicit"));
-        }
         if !matches!((item.damage.get("physical"), base_damage(base)),
             (Some(&(lo, hi)), Some(damage)) if lo >= damage["physical"].0 && hi >= damage["physical"].1 && damage["physical"].0 > 0)
             || !matches!((item.aps_hundredths, p.attack_time),

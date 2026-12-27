@@ -181,6 +181,14 @@ fn desirable(slot: Slot, stat: &Stat) -> bool {
 }
 
 fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Decision> {
+    if let Some(base) = &item.base
+        && r.crafting_bases.contains(base)
+    {
+        return Some(Decision::review(
+            "general.crafting_base",
+            format!("{base} is on the protected crafting base list"),
+        ));
+    }
     let mut tiers = item
         .modifiers
         .iter()
@@ -480,13 +488,28 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
                 ),
             )
         }
-        _ if gear.slot.armour() => (
-            "armour.weak",
-            format!(
-                "Low defences and no strong combination: {}",
-                t.describe([Life, ElementalResistance])
-            ),
-        ),
+        _ if gear.slot.armour() => {
+            let tiers = item
+                .modifiers
+                .iter()
+                .filter_map(|m| m.tier)
+                .map(|tier| format!("T{tier}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ratings = item
+                .defences
+                .iter()
+                .map(|(name, value)| format!("{value} {name}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (
+                "armour.weak",
+                format!(
+                    "{ratings}, weak rolls ({tiers}), {}",
+                    t.describe([Life, ElementalResistance])
+                ),
+            )
+        }
         "Ruby Ring" | "Sapphire Ring" | "Topaz Ring" | "Lazuli Ring" | "Emerald Ring"
         | "Iron Ring" | "Amber Amulet" | "Jade Amulet" | "Lapis Amulet" | "Azure Amulet"
         | "Crimson Amulet" | "Lunar Amulet" => (

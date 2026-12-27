@@ -1,0 +1,143 @@
+Item Class: Helmets
+Rarity: Magic
+Dancer's Felt Cap of the Lizard
+--------
+Evasion Rating: 103 (augmented)
+--------
+Requires: Level 10, 17 Dex
+--------
+Item Level: 13
+--------
+{ Prefix Modifier "Dancer's" (Tier: 7) — Evasion }
++45(19-46) to Evasion Rating
+{ Suffix Modifier "of the Lizard" (Tier: 7) — Life }
+2.9(2.1-3) Life Regeneration per second
+
+Item Class: One Hand Swords
+Rarity: Rare
+Entropy Needle
+Gothic Sword
+--------
+Physical Damage: 47-68 (augmented)
+Cold Damage: 8-11 (cold)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.45
+--------
+Requires: Level 61, 49 Str, 69 Dex
+--------
+Item Level: 65
+--------
+{ Implicit Modifier }
+Your Strikes are Vampirically Boosted once every 6 seconds
+--------
+{ Prefix Modifier "Honed" (Tier: 6) — Damage, Physical, Attack }
+Adds 12(8-12) to 15(14-21) Physical Damage
+{ Prefix Modifier "Icy" (Tier: 8) — Damage, Elemental, Cold, Attack }
+Adds 8(6-9) to 11(10-16) Cold Damage
+{ Suffix Modifier "of the Arid" (Tier: 3) — Mana, Physical, Attack }
+Leeches 6.81(6-6.9)% of Physical Damage as Mana
+{ Suffix Modifier "of the Goliath" (Tier: 3) — Attribute }
++26(25-27) to Strength
+{ Suffix Modifier "of Fury" (Tier: 3) — Damage, Attack, Critical }
++17(17-19)% to Critical Damage Bonus
+
+Item Class: Traps
+Rarity: Rare
+Foe Implement
+Medallion Trap
+--------
+Physical Damage: 74-123 (augmented)
+Critical Hit Chance: 12.00%
+Attacks per Second: 1.70
+--------
+Requires: Level 54, 39 (augmented) Dex, 39 (augmented) Int
+--------
+Item Level: 67
+--------
+Grants Skill: Shrapnel Trap
+--------
+{ Prefix Modifier "Gleaming" (Tier: 5) — Damage, Physical, Attack }
+Adds 17(13-20) to 29(23-34) Physical Damage
+{ Prefix Modifier "Champion's" (Tier: 4) — Damage, Physical, Attack }
+45(45-54)% increased Physical Damage
++98(98-123) to Accuracy Rating
+{ Prefix Modifier "Hunter's" (Tier: 4) — Attack }
++271(237-346) to Accuracy Rating
+{ Suffix Modifier "of Light" (Tier: 2) — Attack }
++23(21-40) to Accuracy Rating
+10% increased Light Radius
+{ Suffix Modifier "of the Talented" (Tier: 3) }
+25% reduced Attribute Requirements
+{ Suffix Modifier "of Rage" (Tier: 4) — Damage, Attack, Critical }
++15(14-16)% to Critical Damage Bonus
+
+Item Class: Bows
+Rarity: Rare
+Dragon Barrage
+Heavy Bow
+--------
+Physical Damage: 66-110 (augmented)
+Fire Damage: 27-52 (fire)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+--------
+Requires: Level 61, 70 (augmented) Dex
+--------
+Item Level: 65
+--------
+{ Implicit Modifier }
+Mark Skills have +1 to Limit
+--------
+{ Prefix Modifier "Scorching" (Tier: 5) — Damage, Elemental, Fire, Attack }
+Adds 27(25-33) to 52(38-54) Fire Damage
+{ Prefix Modifier "Champion's" (Tier: 4) — Damage, Physical, Attack }
+47(45-54)% increased Physical Damage
++117(98-123) to Accuracy Rating
+{ Suffix Modifier "of the Proficient" (Tier: 1) }
+35% reduced Attribute Requirements
+{ Suffix Modifier "of the Vampire" (Tier: 1) — Life, Physical, Attack }
+Leeches 9.04(9-9.9)% of Physical Damage as Life
+{ Suffix Modifier "of the Desperate" (Tier: 1) — Mana, Physical, Attack }
+Leeches 8.45(8-8.9)% of Physical Damage as Mana
+
+Item Class: Bows
+Rarity: Magic
+Greatbow of Conquest
+--------
+Physical Damage: 33-68
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.10
+--------
+Requires: Level 58, 66 Str, 66 Dex
+--------
+Item Level: 65
+--------
+{ Implicit Modifier }
++20% to Maximum Quality
+50% reduced Projectile Range
+--------
+{ Suffix Modifier "of Conquest" (Tier: 5) — Life }
+Gain 21(19-28) Life per enemy killed
+
+Item Class: Staves
+Rarity: Rare
+Apocalypse Pile
+Roaring Staff
+--------
+Requires: Level 52, 56 (augmented) Int
+--------
+Item Level: 67
+--------
+Grants Skill: Level 15 Unleash
+--------
+{ Prefix Modifier "Chalybeous" (Tier: 3) — Mana }
++236(209-248) to maximum Mana
+{ Prefix Modifier "Caster's" (Tier: 7) }
+14(11-14)% more Spell Damage
++39(34-40) to maximum Mana
+{ Suffix Modifier "of Collection" (Tier: 2) — Elemental }
++1 to maximum number of Elemental Infusions
+{ Suffix Modifier "of Freezing" (Tier: 5) — Elemental, Cold, Ailment }
+31(31-40)% increased Freeze Buildup
+{ Suffix Modifier "of the Proficient" (Tier: 1) }
+35% reduced Attribute Requirements

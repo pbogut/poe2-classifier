@@ -1,6 +1,6 @@
 use crate::equipment::Slot;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +31,8 @@ fn boot_energy_shield() -> u16 {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct General {
+    #[serde(default = "crafting_bases")]
+    pub crafting_bases: BTreeSet<String>,
     pub pair_tier: u8,
     pub triple_tier: u8,
     pub exceptional_life: u16,
@@ -38,6 +40,13 @@ pub(crate) struct General {
     pub exceptional_physical_percent: u16,
     pub exceptional_spell_percent: u16,
     pub exceptional_more_spell_percent: u16,
+}
+
+fn crafting_bases() -> BTreeSet<String> {
+    include_str!("../config/crafting-bases.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -96,6 +105,13 @@ pub(crate) enum Preference {
 impl Rules {
     pub fn parse(text: &str) -> Result<Self, String> {
         let r: Rules = toml::from_str(text).map_err(|e| e.to_string())?;
+        if r.general
+            .crafting_bases
+            .iter()
+            .any(|name| !crate::Catalogue::bundled().bases.contains_key(name))
+        {
+            return Err("unknown base in general.crafting_bases".into());
+        }
         if r.disposal.attack.as_ref().is_some_and(|a| {
             a.max_displayed_critical_percent > 100 || a.max_dagger_displayed_critical_percent > 100
         }) {

@@ -10,6 +10,8 @@ open_prefix_resistance = 75
 open_prefix_energy_shield = 150
 
 [general]
+# Optional: set crafting_bases to an array of names to replace the bundled
+# protection list in config/crafting-bases.txt.
 pair_tier = 2
 triple_tier = 3
 exceptional_life = 120

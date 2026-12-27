@@ -201,6 +201,98 @@ fn duration_protections_and_changed_charm_data_win() {
 }
 
 #[test]
+fn low_level_magic_still_needs_verified_weak_rolls() {
+    let copies = include_str!("fixtures/levels.txt");
+    let results = classify(copies);
+    assert_eq!(
+        results.iter().map(|r| r.rule).collect::<Vec<_>>(),
+        [
+            "armour.weak",
+            "protected.implicit",
+            "protected.properties",
+            "protected.implicit",
+            "weapon.low_dps",
+            "review.unmatched",
+        ]
+    );
+    assert_eq!(results[0].action, Action::Vendor);
+    for (index, attr) in [(2, "Dex"), (3, "Dex"), (5, "Int")] {
+        let item = copies.split("\n\n").nth(index).unwrap();
+        let attr = format!("(augmented) {attr}");
+        assert_eq!(
+            one(&item.replace(&attr, "(augmented) ???")).rule,
+            "protected.incomplete"
+        );
+    }
+    assert!(
+        results[0]
+            .reasons
+            .iter()
+            .any(|r| r.contains("103 Evasion Rating") && r.contains("T7, T7"))
+    );
+    let cap = copies.split("\n\n").next().unwrap();
+    for (from, to) in [
+        ("Level: 13", "Level: 9"),
+        ("Level: 13", "Level: 255"),
+        ("17 Dex", "17 (augmented) Dex (augmented)"),
+        ("103 (augmented)", "102 (augmented)"),
+        ("+45(", "+47("),
+        ("Tier: 7", "Tier: 6"),
+        ("Item Level:", "Mirrored\nItem Level:"),
+    ] {
+        assert_eq!(one(&cap.replace(from, to)).action, Action::Review, "{to}");
+    }
+    let profile = Profile::parse("[[review]]\nslot='helmet'\nminimum={evasion=103}").unwrap();
+    assert_eq!(
+        classify_using(cap, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+}
+
+#[test]
+fn item_level_checks_eligibility_instead_of_setting_a_disposal_window() {
+    let cap = include_str!("fixtures/levels.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let bow = REAL.split("\n\n").next().unwrap();
+    for level in [64, 65, 70, 71, 82] {
+        assert_eq!(
+            one(&cap.replace("Level: 13", &format!("Level: {level}"))).action,
+            Action::Vendor
+        );
+        assert_eq!(
+            one(&RING.replace("Level: 66", &format!("Level: {level}"))).action,
+            Action::Disenchant
+        );
+        assert_eq!(
+            one(&bow.replace("Level: 65", &format!("Level: {level}"))).action,
+            Action::Vendor
+        );
+    }
+    assert_eq!(
+        one(&RING.replace("Level: 66", "Level: 1")).rule,
+        "protected.modifier"
+    );
+    let endgame = cap
+        .replace("Level: 13", "Level: 82")
+        .replace("Felt Cap", "Freebooter Cap")
+        .replace("103", "385");
+    assert_eq!(one(&endgame).rule, "general.crafting_base");
+    let custom =
+        Rules::parse(&DEFAULTS.replace("[general]", "[general]\ncrafting_bases=['Felt Cap']"))
+            .unwrap();
+    assert_eq!(
+        classify_using(cap, Catalogue::bundled(), &custom, &Profile::default())[0].rule,
+        "general.crafting_base"
+    );
+    assert!(
+        Rules::parse(&DEFAULTS.replace("[general]", "[general]\ncrafting_bases=['Flet Cap']"))
+            .is_err()
+    );
+}
+
+#[test]
 fn ordinary_magic_gear_can_have_one_verified_roll() {
     let queued = include_str!("fixtures/queued.txt");
     let items = classify(queued);
@@ -485,8 +577,7 @@ fn safety_checks_win() {
         ("Item Level:", "Sockets: A\nItem Level:"),
         ("Greatbow", "Double Limb Bow"),
         ("Bows", "Waystones"),
-        ("65", "71"),
-        ("65", "64"),
+        ("Item Level: 65", "Item Level: 57"),
         ("Crackling", "Unrecognised"),
         ("41(36-52)", "41(30-52)"),
         ("18(17-19)", "10"),

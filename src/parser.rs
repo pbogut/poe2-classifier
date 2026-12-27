@@ -51,9 +51,14 @@ impl Item {
     }
 
     fn property(&mut self, key: &str, value: &str) -> Option<()> {
+        if key == "Requires" {
+            return valid_requirements(value).then_some(());
+        }
         let value = value.strip_suffix(" (augmented)").unwrap_or(value);
         match key {
-            "Item Level" => self.level = Some(value.parse::<u8>().ok().filter(|&n| n > 0)?),
+            "Item Level" => {
+                self.level = Some(value.parse::<u8>().ok().filter(|n| (1..=100).contains(n))?)
+            }
             "Quality" => self.quality = Some(value.strip_suffix('%')?.parse().ok()?),
             "Sockets" => {
                 let mut count = 0;
@@ -124,7 +129,6 @@ impl Item {
             "Armour" | "Evasion Rating" | "Energy Shield" => {
                 self.defences.insert(key.to_owned(), value.parse().ok()?);
             }
-            "Requires" if valid_requirements(value) => (),
             _ => return None,
         }
         Some(())
@@ -239,7 +243,10 @@ fn valid_requirements(value: &str) -> bool {
             let right = right.strip_suffix(" (unmet)").unwrap_or(right);
             keys.insert(left) && matches!(right.parse::<u16>(), Ok(1..=100))
         } else {
-            let right = right.strip_prefix("(unmet) ").unwrap_or(right);
+            let right = right
+                .strip_prefix("(unmet) ")
+                .or_else(|| right.strip_prefix("(augmented) "))
+                .unwrap_or(right);
             matches!(right, "Str" | "Dex" | "Int")
                 && keys.insert(right)
                 && matches!(left.parse::<u16>(), Ok(1..=999))
