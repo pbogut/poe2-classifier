@@ -13,6 +13,7 @@ pub struct Item {
     pub damage: BTreeMap<String, (u32, u32)>,
     pub aps_hundredths: Option<u32>,
     pub critical_chance: Option<f64>,
+    pub granted_skill: Option<String>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
     pub issue: Option<String>,
@@ -78,24 +79,46 @@ impl Item {
             | "Chaos Damage" => {
                 let element = key.split_once(' ')?.0.to_lowercase();
                 let suffix = format!(" ({element})");
-                let (min, max) = value
-                    .strip_suffix(&suffix)
-                    .unwrap_or(value)
-                    .split_once('-')?;
-                let pair = (min.parse().ok()?, max.parse().ok()?);
-                if pair.0 > pair.1 {
+                if self.damage.contains_key(&element) {
                     return None;
                 }
+                let pair = damage_range(value.strip_suffix(&suffix).unwrap_or(value))?;
                 self.damage.insert(element, pair);
+            }
+            "Elemental Damage" => {
+                // Commit the line as a unit so a bad component cannot leave partial damage.
+                let mut damage = self.damage.clone();
+                for component in value.split(", ") {
+                    let (range, element) = component.strip_suffix(')')?.split_once(" (")?;
+                    if !matches!(element, "fire" | "cold" | "lightning")
+                        || damage
+                            .insert(element.to_owned(), damage_range(range)?)
+                            .is_some()
+                    {
+                        return None;
+                    }
+                }
+                self.damage = damage;
             }
             "Critical Hit Chance" => {
                 let n = value.strip_suffix('%')?.parse::<f64>().ok()?;
-                // Only ordinary low-roll attack weapons qualify for disposal.
-                // Treat exceptional displayed critical chance as out of scope.
-                if !(n > 0.0 && n <= 10.0) {
+                if !(n > 0.0 && n <= 100.0) {
                     return None;
                 }
                 self.critical_chance = Some(n);
+            }
+            "Grants Skill" => {
+                let name = if let Some(rest) = value.strip_prefix("Level ") {
+                    let (level, name) = rest.split_once(' ')?;
+                    level.parse::<u8>().ok().filter(|&n| n > 0)?;
+                    name
+                } else {
+                    value
+                };
+                if name == "Level" || !name.starts_with(char::is_alphabetic) {
+                    return None;
+                }
+                self.granted_skill = Some(value.to_owned());
             }
             "Armour" | "Evasion Rating" | "Energy Shield" => {
                 self.defences.insert(key.to_owned(), value.parse().ok()?);
@@ -189,6 +212,12 @@ fn separator(line: &str) -> bool {
     line.len() >= 4 && line.bytes().all(|b| b == b'-')
 }
 
+fn damage_range(value: &str) -> Option<(u32, u32)> {
+    let (min, max) = value.split_once('-')?;
+    let pair = (min.parse().ok()?, max.parse().ok()?);
+    (pair.0 <= pair.1).then_some(pair)
+}
+
 fn valid_requirements(value: &str) -> bool {
     let mut keys = HashSet::new();
     value.split(", ").all(|entry| {
@@ -196,8 +225,10 @@ fn valid_requirements(value: &str) -> bool {
             return false;
         };
         if left == "Level" {
+            let right = right.strip_suffix(" (unmet)").unwrap_or(right);
             keys.insert(left) && matches!(right.parse::<u16>(), Ok(1..=100))
         } else {
+            let right = right.strip_prefix("(unmet) ").unwrap_or(right);
             matches!(right, "Str" | "Dex" | "Int")
                 && keys.insert(right)
                 && matches!(left.parse::<u16>(), Ok(1..=999))

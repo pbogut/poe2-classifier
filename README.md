@@ -54,7 +54,9 @@ For boots, the default review rules cover:
 - At least 120 life and 50% combined elemental resistance.
 - At least 75% combined elemental resistance and a free prefix for missing movement speed.
 
-All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element triggers review. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+
+The parser accepts `(unmet)` in requirements and `Grants Skill:` with or without a level. An unmet requirement says something about the character who copied the item and has no effect on its recommendation. Items granting skills stay in review.
 
 Disposal requires an ordinary item at level **65 through 70**, with both magic affixes or at least four rare affixes. Only the bases listed in [`low_value`](src/rules.rs) qualify:
 

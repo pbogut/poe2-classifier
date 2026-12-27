@@ -3,6 +3,30 @@ use poe2_classifier::{Kind, Roll, parse};
 const REAL: &str = include_str!("fixtures/real.txt");
 
 #[test]
+fn copied_equipment_handles_unmet_requirements_skills_and_elemental_damage() {
+    let items = parse(include_str!("fixtures/copied.txt"));
+    let [dagger, boots, spear, wand] = items.as_slice() else {
+        panic!("expected four items");
+    };
+    for item in &items {
+        assert_eq!(item.issue, None, "{}", item.name);
+    }
+    assert_eq!(dagger.critical_chance, Some(18.45));
+    assert_eq!(dagger.damage["cold"], (9, 10));
+    assert_eq!(dagger.damage["lightning"], (3, 21));
+    assert_eq!(dagger.dps(), Some(95.2));
+    assert_eq!(boots.defences["Energy Shield"], 160);
+    assert_eq!(spear.damage["fire"], (15, 23));
+    assert_eq!(spear.dps(), Some(157.6));
+    assert_eq!(spear.granted_skill.as_deref(), Some("Spear Throw"));
+    assert_eq!(
+        wand.granted_skill.as_deref(),
+        Some("Level 14 Burning Effigy")
+    );
+    assert_eq!(wand.base.as_deref(), Some("Searing Wand"));
+}
+
+#[test]
 fn advanced_batch() {
     let text = format!("Before\n{REAL}\nAfter")
         .replace("--------", "--------\n--------")

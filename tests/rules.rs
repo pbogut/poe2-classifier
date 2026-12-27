@@ -374,19 +374,52 @@ fn contradictory_properties_and_trailing_special_states_prevent_disposal() {
 #[test]
 fn exceptional_critical_chance_and_invalid_requirements_are_protected() {
     let bow = REAL.split("\n\n").next().unwrap();
+    for high in ["10.01%", "18.45%", "100%"] {
+        let result = one(&bow.replace("6.50%", high));
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.properties");
+    }
     for (field, invalid) in [
-        ("6.50%", "100%"),
-        ("6.50%", "10.01%"),
+        ("6.50%", "100.01%"),
         ("6.50%", "0%"),
         ("6.50%", "NaN%"),
         ("Level 58", "Level 9999"),
         ("Level 58", "Level 0"),
         ("66 Str", "9999 Str"),
         ("66 Str", "66 Dex"),
+        ("66 Str", "66 (unmet) Dex"),
+        ("66 Str", "66 (unmet) (unmet) Str"),
+        ("Level 58", "Level 9999 (unmet)"),
         ("66 Dex", "Level 67"),
     ] {
         let result = one(&bow.replace(field, invalid));
         assert_eq!(result.action, Action::Review, "{invalid}");
         assert_eq!(result.rule, "protected.incomplete");
     }
+}
+
+#[test]
+fn copied_properties_preserve_disposal_checks() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    let combined = bow
+        .replace("Lightning Damage:", "Elemental Damage:")
+        .replace("Level 58, 66 Str", "Level 58 (unmet), 66 (unmet) Str");
+    let result = one(&combined);
+    assert_eq!(result.action, Action::Vendor);
+    assert_eq!(result.stats.dps, Some(92.95));
+    for line in [
+        "Elemental Damage: 1-41 (lightning), 1-2 (lightning)",
+        "Elemental Damage: 1-41 (lightning), 2-1 (fire)",
+        "Elemental Damage: 1-41 (lightning), 2-3",
+        "Elemental Damage: 1-41 (lightning), 2-3 (poison)",
+        "Elemental Damage: 1-41 (lightning)\nLightning Damage: 1-41",
+        "Lightning Damage: 1-41\nElemental Damage: 1-41 (lightning)",
+        "Grants Skill: Level 14",
+    ] {
+        let result = one(&combined.replace("Elemental Damage: 1-41 (lightning)", line));
+        assert_eq!(result.action, Action::Review, "{line}");
+        assert_eq!(result.rule, "protected.incomplete", "{line}");
+    }
+    let granted = combined.replace("Item Level:", "Grants Skill: Spear Throw\nItem Level:");
+    assert_eq!(one(&granted).rule, "protected.skills");
 }

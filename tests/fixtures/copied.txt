@@ -1,0 +1,90 @@
+Item Class: Daggers
+Rarity: Rare
+Golem Hunger
+Charged Dirk
+--------
+Physical Damage: 11-58 (augmented)
+Elemental Damage: 9-10 (cold), 3-21 (lightning)
+Critical Hit Chance: 18.45% (augmented)
+Attacks per Second: 1.70
+--------
+Requires: Level 58, 66 Dex, 47 (unmet) Int
+--------
+Item Level: 67
+--------
+{ Implicit Modifier }
+Impales inflicted with this Weapon are Electrified
+--------
+{ Prefix Modifier "Infusing" (Tier: 5) — Damage, Elemental, Fire, Cold, Lightning }
+49(36-52)% increased Elemental Damage with Attacks
+{ Prefix Modifier "Icy" (Tier: 8) — Damage, Elemental, Cold, Attack }
+Adds 9(6-9) to 10(10-16) Cold Damage
+{ Prefix Modifier "Squire's" (Tier: 8) — Damage, Physical, Attack }
+18(15-19)% increased Physical Damage
++19(16-20) to Accuracy Rating
+{ Suffix Modifier "of Havoc" (Tier: 5) — Attack, Critical }
+23(17-26)% increased Critical Hit Chance
+
+Item Class: Boots
+Rarity: Rare
+Hypnotic March
+Studded Sandals
+--------
+Energy Shield: 160 (augmented)
+--------
+Requires: Level 54, 72 (unmet) Int
+--------
+Item Level: 67
+--------
+{ Prefix Modifier "Dauntless" (Tier: 3) — Energy Shield }
+72(68-79)% increased Energy Shield
+{ Prefix Modifier "Glowing" (Tier: 4) — Energy Shield }
++35(31-35) to maximum Energy Shield
+{ Suffix Modifier "of the Sage" (Tier: 3) — Attribute }
++25(25-27) to Intelligence
+{ Suffix Modifier "of the Dielectric" (Tier: 2) — Elemental, Lightning, Ailment }
+53(51-55)% reduced Shock duration on you
+{ Suffix Modifier "of the Troll" (Tier: 3) — Life }
+11.1(9.1-13) Life Regeneration per second
+
+Item Class: Spears
+Rarity: Rare
+Kraken Edge
+Orichalcum Spear
+--------
+Physical Damage: 46-62
+Elemental Damage: 15-23 (fire), 2-49 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+--------
+Requires: Level 67, 41 Str, 104 Dex
+--------
+Item Level: 67
+--------
+Grants Skill: Spear Throw
+--------
+{ Prefix Modifier "Crackling" (Tier: 7) — Damage, Elemental, Lightning, Attack }
+Adds 2(1-2) to 49(36-52) Lightning Damage
+{ Prefix Modifier "Consistent" (Tier: 5) — Attack }
++146(124-167) to Accuracy Rating
+{ Prefix Modifier "Burning" (Tier: 7) — Damage, Elemental, Fire, Attack }
+Adds 15(13-19) to 23(21-29) Fire Damage
+{ Suffix Modifier "of Enveloping" (Tier: 5) — Mana }
+Gain 12(10-14) Mana per enemy killed
+{ Suffix Modifier "of Glory" (Tier: 2) — Life }
+Gain 66(54-68) Life per enemy killed
+
+Item Class: Wands
+Rarity: Magic
+Searing Wand of Victory
+--------
+Quality: +10% (augmented)
+--------
+Requires: Level 45, 80 (unmet) Int
+--------
+Item Level: 67
+--------
+Grants Skill: Level 14 Burning Effigy
+--------
+{ Suffix Modifier "of Victory" (Tier: 7) — Life }
+Gain 8(7-9) Life per enemy killed

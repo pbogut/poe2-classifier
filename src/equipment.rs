@@ -208,6 +208,12 @@ pub fn inspect<'a>(item: &'a Item, data: &Catalogue) -> Result<Equipment, Protec
     {
         return Err(("protected.properties", "Unexpected equipment properties"));
     }
+    if item.critical_chance.is_some_and(|chance| chance > 10.) {
+        return Err(("protected.properties", "High critical hit chance"));
+    }
+    if item.granted_skill.is_some() && slot != Slot::Caster {
+        return Err(("protected.skills", "Granted skill needs review"));
+    }
     for (name, &rating) in &item.defences {
         let expected = match name.as_str() {
             "Evasion Rating" => &base.properties.evasion,
