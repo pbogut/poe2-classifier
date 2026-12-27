@@ -319,7 +319,10 @@ pub fn inspect<'a>(
             || !base.tags.iter().any(|t| t == "weapon")
             || base.implicits.iter().any(|id| {
                 attack_skill(id).is_none()
-                    && !matches!(id.as_str(), "BowImplicitMaximumQualityReducedRange1" | DIRK)
+                    && !matches!(
+                        id.as_str(),
+                        "BowImplicitMaximumQualityReducedRange1" | "BowImplicitMarkLimit1" | DIRK
+                    )
             }))
     {
         return Err(("protected.implicit", "Special weapon base or implicit"));

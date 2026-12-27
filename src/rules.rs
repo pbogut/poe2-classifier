@@ -54,6 +54,18 @@ impl Totals {
         self.0.get(&key).copied().unwrap_or_default()
     }
 
+    fn above_limit(&self, key: Metric, limit: u16) -> Option<Decision> {
+        (self.get(key) > f64::from(limit)).then(|| {
+            Decision::review(
+                "review.unmatched",
+                format!(
+                    "{} exceeds the disposal limit of {limit}",
+                    self.describe([key])
+                ),
+            )
+        })
+    }
+
     fn describe(&self, keys: impl IntoIterator<Item = Metric>) -> String {
         keys.into_iter()
             .map(|k| {
@@ -189,27 +201,31 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
             format!("{base} is on the protected crafting base list"),
         ));
     }
-    let mut tiers = item
+    let rolls = item
         .modifiers
         .iter()
-        .filter(|m| {
-            matches!(m.kind, Kind::Prefix | Kind::Suffix)
-                && m.stats.iter().any(|s| desirable(gear.slot, s))
+        .filter(|m| matches!(m.kind, Kind::Prefix | Kind::Suffix))
+        .filter_map(|m| {
+            let tier = m.tier.filter(|&tier| tier <= r.triple_tier)?;
+            let stat = m.stats.iter().find(|s| desirable(gear.slot, s))?;
+            Some((tier, stat))
         })
-        .filter_map(|m| m.tier)
         .collect::<Vec<_>>();
-    tiers.sort_unstable();
-    if tiers.get(1).is_some_and(|&n| n <= r.pair_tier)
-        || tiers.get(2).is_some_and(|&n| n <= r.triple_tier)
+    if rolls.len() >= 3
+        || rolls
+            .iter()
+            .filter(|(tier, _)| *tier <= r.pair_tier)
+            .count()
+            >= 2
     {
-        let count = tiers.iter().filter(|&&tier| tier <= r.triple_tier).count();
-        return Some(Decision::review(
-            "general.combination",
-            format!(
-                "{count} desirable T1-T{} affixes for {}",
-                r.triple_tier, item.class
-            ),
-        ));
+        let mut reasons = rolls
+            .into_iter()
+            .map(|(tier, stat)| format!("T{tier} {}", stat.describe()))
+            .collect::<Vec<_>>();
+        if let Some(dps) = item.dps() {
+            reasons.push(format!("{dps} raw DPS"));
+        }
+        return Some(Decision::review("general.combination", reasons.join(", ")));
     }
     use Metric::*;
     for (key, minimum, free) in [
@@ -243,7 +259,7 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
     None
 }
 
-#[derive(PartialOrd, Ord, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialOrd, Ord, PartialEq, Eq)]
 enum Strength {
     Weak,
     Secondary,
@@ -339,8 +355,9 @@ fn weak_caster(item: &Item, totals: &Totals, rules: &Caster) -> Option<String> {
     };
     let damage = totals.get(Metric::MoreSpellDamage);
     let speed = totals.get(Metric::CastSpeed);
+    // Icicle Staff's cold tag conflicts with its Firebolt link in the snapshot.
     if !base.implicits.is_empty()
-        || !base.tags.iter().any(|tag| tag.ends_with("_implicit_skill"))
+        || item.base.as_deref() == Some("Icicle Staff")
         || damage > f64::from(max_damage)
         || speed > f64::from(max_speed)
         || damage > 0. && speed > 0.
@@ -389,12 +406,20 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
     }
     let magic = item.rarity == "Magic";
     let open = gear.open_prefixes + gear.open_suffixes;
-    if (!magic && open > 2)
-        || t.get(Life) > r.max_life.into()
-        || t.get(Mana) > r.max_mana.into()
-        || t.get(ElementalResistance) > r.max_elemental_resistance.into()
-    {
-        return None;
+    if !magic && open > 2 {
+        return Some(Decision::review(
+            "review.unmatched",
+            "Fewer than four explicit affixes on a rare item",
+        ));
+    }
+    for (metric, limit) in [
+        (Life, r.max_life),
+        (Mana, r.max_mana),
+        (ElementalResistance, r.max_elemental_resistance),
+    ] {
+        if let Some(review) = t.above_limit(metric, limit) {
+            return Some(review);
+        }
     }
     let base = item.base.as_deref()?;
     let mut can_use_secondary = !magic && r.allow_moderate_secondary;
@@ -423,15 +448,20 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
             continue;
         }
         let tier = block.tier?;
-        match block
+        let (strength, stat) = block
             .stats
             .iter()
-            .map(|s| strength(s, tier, gear.slot, r))
-            .max()?
-        {
+            .map(|s| (strength(s, tier, gear.slot, r), s))
+            .max_by_key(|(strength, _)| *strength)?;
+        match strength {
             Strength::Weak => (),
             Strength::Secondary if can_use_secondary => can_use_secondary = false,
-            _ => return None,
+            _ => {
+                return Some(Decision::review(
+                    "review.unmatched",
+                    format!("T{tier} {} needs review", stat.describe()),
+                ));
+            }
         }
     }
     if gear.slot.armour() {
@@ -476,9 +506,11 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         _ if gear.slot == Slot::Caster => {
             ("caster.weak", weak_caster(item, t, r.caster.as_ref()?)?)
         }
-        _ if gear.slot.attack_weapon()
-            && item.dps()? <= attack_limit(item, gear.slot, r)?.into() =>
-        {
+        _ if gear.slot.attack_weapon() => {
+            let limit = attack_limit(item, gear.slot, r)?;
+            if let Some(review) = t.above_limit(Metric::Dps, limit) {
+                return Some(review);
+            }
             (
                 "weapon.low_dps",
                 format!(

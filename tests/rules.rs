@@ -210,7 +210,7 @@ fn low_level_magic_still_needs_verified_weak_rolls() {
             "armour.weak",
             "protected.implicit",
             "protected.properties",
-            "protected.implicit",
+            "general.combination",
             "weapon.low_dps",
             "review.unmatched",
         ]

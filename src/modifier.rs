@@ -31,6 +31,16 @@ pub struct Stat {
 }
 
 impl Stat {
+    pub(crate) fn describe(&self) -> String {
+        let mut parts = self.template.split('#');
+        let mut text = parts.next().unwrap_or_default().to_owned();
+        for (roll, part) in self.rolls.iter().zip(parts) {
+            text.push_str(&roll.value.to_string());
+            text.push_str(part);
+        }
+        text
+    }
+
     pub(crate) fn parse(text: &str) -> Option<Self> {
         static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"([+-]?\d+(?:\.\d+)?)(?:\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\))?")

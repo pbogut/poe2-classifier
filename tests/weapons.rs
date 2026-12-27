@@ -4,6 +4,68 @@ const COPIED: &str = include_str!("fixtures/copied.txt");
 const DEFAULTS: &str = include_str!("../config/rules.toml");
 
 #[test]
+fn copied_staff_and_bow_are_reviewed_for_their_rolls() {
+    let items = classify(include_str!("fixtures/levels.txt"));
+    let bow = items.iter().find(|r| r.name == "Dragon Barrage").unwrap();
+    assert_eq!(bow.action, Action::Review);
+    assert_eq!(bow.stats.open_prefixes, Some(1));
+    assert_eq!(bow.stats.dps, Some(146.625));
+    assert!(bow.reasons[0].contains("T1 Leeches 9.04% of Physical Damage as Life"));
+    assert!(bow.reasons[0].contains("T1 Leeches 8.45% of Physical Damage as Mana"));
+    let staff = items.iter().find(|r| r.name == "Apocalypse Pile").unwrap();
+    assert_eq!(staff.action, Action::Review);
+    assert_eq!(staff.stats.open_prefixes, Some(1));
+    assert!(staff.reasons[0].contains("275 mana") && staff.reasons[0].contains("39"));
+}
+
+#[test]
+fn weak_heavy_bow_and_roaring_staff_need_matching_base_effects() {
+    let bow = "Item Class: Bows
+Rarity: Magic
+Heavy Bow of Conquest
+--------
+Physical Damage: 45-75
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+Item Level: 61
+--------
+{ Implicit Modifier }
+Mark Skills have +1 to Limit
+--------
+{ Suffix Modifier \"of Conquest\" (Tier: 5) }
+Gain 21(19-28) Life per enemy killed";
+    let staff = "Item Class: Staves
+Rarity: Magic
+Roaring Staff of Victory
+--------
+Item Level: 67
+Grants Skill: Level 15 Unleash
+--------
+{ Suffix Modifier \"of Victory\" (Tier: 7) }
+Gain 8(7-9) Life per enemy killed";
+    let wand = staff
+        .replace("Staves", "Wands")
+        .replace("Roaring Staff", "Attuned Wand")
+        .replace("Unleash", "Mana Drain");
+    for text in [bow, staff, &wand] {
+        assert_eq!(classify(text)[0].action, Action::Vendor);
+    }
+    for changed in [
+        bow.replace("+1 to Limit", "+2 to Limit"),
+        bow.replace("{ Implicit Modifier }\nMark Skills have +1 to Limit", ""),
+        bow.replace("45-75", "45-76"),
+        staff.replace("Level 15 Unleash", "Level 15 Firebolt"),
+        staff.replace("Grants Skill: Level 15 Unleash", ""),
+        wand.replace("Mana Drain", "Unleash"),
+        staff
+            .replace("Roaring Staff", "Icicle Staff")
+            .replace("Unleash", "Firebolt"),
+    ] {
+        assert_eq!(classify(&changed)[0].action, Action::Review);
+    }
+}
+
+#[test]
 fn copied_attacks_require_every_displayed_component() {
     let dagger = COPIED.split("\n\n").next().unwrap();
     let spear = COPIED.split("\n\n").nth(2).unwrap();
