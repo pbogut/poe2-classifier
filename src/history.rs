@@ -1,8 +1,9 @@
-use poe2_classifier::{Catalogue, Classification, Item};
-use serde::Serialize;
+use poe2_classifier::{Action, Catalogue, Classification, Item};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::env;
-use std::fs::{DirBuilder, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -95,6 +96,116 @@ pub fn append(
         })?;
         line.push(b'\n');
         file.write_all(&line)?;
+    }
+    Ok(())
+}
+
+#[derive(clap::Args)]
+pub struct Selection {
+    /// Include the last N hours, days or weeks, e.g. 12h, 7d or 2w. Defaults to all time.
+    #[arg(long, value_parser = duration)]
+    since: Option<u64>,
+    /// Select items by their original rule ID, e.g. review.unmatched.
+    #[arg(long)]
+    rule: Option<String>,
+}
+
+fn duration(value: &str) -> Result<u64, &'static str> {
+    const ERROR: &str = "use a positive duration such as 12h, 7d or 2w";
+    let seconds = match value.as_bytes().last() {
+        Some(b'h') => 3600,
+        Some(b'd') => 86400,
+        Some(b'w') => 604800,
+        _ => return Err(ERROR),
+    };
+    value[..value.len() - 1]
+        .parse::<u64>()
+        .ok()
+        .filter(|&n| n > 0)
+        .and_then(|n| n.checked_mul(seconds))
+        .ok_or(ERROR)
+}
+
+#[derive(Deserialize)]
+struct Saved {
+    timestamp: u64,
+    text: String,
+    name: String,
+    action: Action,
+    rule: String,
+    reasons: Vec<String>,
+}
+
+impl Selection {
+    fn for_each(&self, mut visit: impl FnMut(usize, Saved) -> io::Result<()>) -> io::Result<()> {
+        let file = match File::open(path()?) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        // Snapshot the append-only log without blocking writers while printing.
+        file.lock_shared()?;
+        let len = file.metadata()?.len();
+        file.unlock()?;
+        let cutoff = unix_seconds()?.saturating_sub(self.since.unwrap_or(u64::MAX));
+        for (index, line) in BufReader::new(file.take(len)).split(b'\n').enumerate() {
+            let number = index + 1;
+            let line = line?;
+            let Some(saved) = str::from_utf8(&line)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Saved>(s).ok())
+            else {
+                eprintln!("Skipping invalid history line {number}");
+                continue;
+            };
+            if saved.timestamp >= cutoff && self.rule.as_ref().is_none_or(|r| *r == saved.rule) {
+                visit(number, saved)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn show(selection: &Selection, mut out: impl Write) -> io::Result<()> {
+    let mut actions = BTreeMap::new();
+    let mut reviews = BTreeMap::new();
+    selection.for_each(|number, saved| {
+        if selection.rule.is_some() {
+            writeln!(
+                out,
+                "#{number} · {} · {} · {} [{}]\n{}\n",
+                saved.action,
+                saved.name,
+                saved.reasons.join("; "),
+                saved.rule,
+                saved.text.trim_end()
+            )?;
+        }
+        *actions.entry(saved.action).or_insert(0usize) += 1;
+        if saved.action == Action::Review {
+            *reviews.entry(saved.rule).or_insert(0usize) += 1;
+        }
+        Ok(())
+    })?;
+    let total: usize = actions.values().sum();
+    writeln!(out, "Total items: {total}")?;
+    for action in [
+        Action::Review,
+        Action::Vendor,
+        Action::Disenchant,
+        Action::Salvage,
+    ] {
+        let n = actions.get(&action).copied().unwrap_or_default();
+        let percent = 100.0 * n as f64 / total.max(1) as f64;
+        writeln!(out, "{action}: {n} ({percent:.1}%)")?;
+    }
+    if !reviews.is_empty() {
+        writeln!(out, "\nReview rules:")?;
+        let mut rows: Vec<_> = reviews.into_iter().collect();
+        rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        for (rule, count) in rows {
+            writeln!(out, "{count:>6}  {rule}")?;
+        }
     }
     Ok(())
 }

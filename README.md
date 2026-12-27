@@ -49,6 +49,13 @@ The CLI appends one JSON line per item to `$XDG_STATE_HOME/poe2-classifier/histo
 
 Use `--no-history` for test runs or private input. Only pass item descriptions. Text inside an item block, including unrecognised lines, can be stored. If logging fails the CLI warns on stderr and still prints its recommendations. History grows until you move or remove the file.
 
+```sh
+poe2-classifier history --since 7d
+poe2-classifier history --since 7d --rule review.unmatched
+```
+
+The first command counts actions and ranks `REVIEW` rules by frequency. Use a rule ID from that list in the second command to see the original items, reasons and log line numbers. `--since` accepts rolling windows in hours, days or weeks, such as `12h`, `7d` and `2w`. Omit it for all history. The report skips unreadable records with a warning and leaves the log intact.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.

@@ -15,6 +15,97 @@ fn command(tmp: &TempDir) -> Command {
     cmd
 }
 
+fn run(tmp: &TempDir, args: &[&str]) -> String {
+    let output = command(tmp).args(args).output().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn history_counts_occurrences_and_inspects_one_rule_without_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join(LOG);
+    assert!(run(&tmp, &["history"]).contains("Total items: 0"));
+    assert!(!log.exists());
+    let input = format!("{REAL}\n{REAL}\nItem Class: Boots\nRarity:");
+    run(&tmp, &["--text", &input]);
+    let before = fs::read(&log).unwrap();
+    let summary = run(&tmp, &["history", "--since", "7d"]);
+    assert!(summary.contains("Total items: 5"));
+    assert!(summary.contains("REVIEW: 3 (60.0%)"));
+    assert!(summary.contains("VENDOR: 2 (40.0%)"));
+    assert!(summary.contains("2  protected.tablet\n     1  protected.rarity"));
+    assert!(!summary.contains("Item Class:"));
+    let details = run(&tmp, &["history", "--rule", "protected.tablet"]);
+    assert!(details.contains("Total items: 2"));
+    assert!(details.contains("#2 · REVIEW · Temple Tablet · Protected tablet"));
+    assert_eq!(details.matches("Item Class: Tablet").count(), 2);
+    assert!(!details.contains("Greatbow"));
+    assert_eq!(before, fs::read(&log).unwrap());
+}
+
+#[test]
+fn since_excludes_old_items_and_damaged_lines_do_not_hide_later_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    run(&tmp, &["--text", RING]);
+    let log = tmp.path().join(LOG);
+    let mut row: Value = serde_json::from_slice(&fs::read(&log).unwrap()).unwrap();
+    row["timestamp"] = 1.into();
+    row["version"] = "broken".into();
+    let mut damaged = row.to_string().into_bytes();
+    let offset = row.to_string().find("broken").unwrap();
+    damaged[offset] = 0xff;
+    fs::write(
+        &log,
+        [
+            format!("{row}\n").as_bytes(),
+            &damaged,
+            b"\n{\"timestamp\":",
+        ]
+        .concat(),
+    )
+    .unwrap();
+    run(&tmp, &["--text", REAL]);
+    let output = command(&tmp)
+        .args(["history", "--since", "12h"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Total items: 2"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Skipping invalid history line 2"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Skipping invalid history line 3"));
+    let all = command(&tmp).arg("history").output().unwrap();
+    assert!(String::from_utf8_lossy(&all.stdout).contains("Total items: 3"));
+}
+
+#[test]
+fn history_rejects_bad_durations_and_conflicting_classification_options() {
+    let tmp = tempfile::tempdir().unwrap();
+    for since in ["0d", "7", "-1d", "18446744073709551615w", "bad"] {
+        assert!(
+            !command(&tmp)
+                .args(["history", "--since", since])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    for option in ["--update", "--data-version", "--json"] {
+        assert!(
+            !command(&tmp)
+                .args([option, "history"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+}
+
 #[test]
 fn log_captures_each_decision_and_original_item_across_invocations() {
     let tmp = tempfile::tempdir().unwrap();

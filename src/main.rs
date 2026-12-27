@@ -1,15 +1,17 @@
 mod history;
 mod update;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use poe2_classifier::{Profile, Rules};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 /// Classify English Path of Exile 2 item descriptions offline.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
     /// Item text or batch. Defaults to standard input.
     #[arg(long, allow_hyphen_values = true)]
     text: Option<String>,
@@ -33,8 +35,17 @@ struct Cli {
     data_version: bool,
 }
 
+#[derive(Subcommand)]
+enum Command {
+    /// Summarize logged decisions. Use --rule to inspect individual items.
+    History(history::Selection),
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    if let Some(Command::History(selection)) = cli.command {
+        return Ok(history::show(&selection, io::stdout().lock())?);
+    }
     if cli.update {
         return update::run();
     }

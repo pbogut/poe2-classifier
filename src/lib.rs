@@ -12,7 +12,7 @@ pub use modifier::{Kind, Modifier, Roll, Stat};
 pub use parser::{Item, parse};
 use serde::Serialize;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Action {
     Review,
