@@ -16,6 +16,7 @@ use serde::Serialize;
 #[serde(rename_all = "UPPERCASE")]
 pub enum Action {
     Review,
+    Invalid,
     Vendor,
     Disenchant,
     Salvage,
@@ -25,6 +26,7 @@ impl std::fmt::Display for Action {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Review => "REVIEW",
+            Self::Invalid => "INVALID",
             Self::Vendor => "VENDOR",
             Self::Disenchant => "DISENCHANT",
             Self::Salvage => "SALVAGE",
@@ -84,6 +86,9 @@ pub fn classify_items(
         .map(|item| {
             let check = equipment::inspect(item, catalogue, &rules.disposal);
             let decision = match &check {
+                Err((rule, reason)) if rules.disposal.review_by_value => {
+                    rules::inspection_failure(item, rule, reason)
+                }
                 Err((rule, reason)) => rules::Decision::review(rule, *reason),
                 Ok(gear) => rules::decide(item, gear, rules, profile),
             };

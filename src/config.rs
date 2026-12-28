@@ -52,6 +52,8 @@ fn crafting_bases() -> BTreeSet<String> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Disposal {
+    #[serde(default)]
+    pub review_by_value: bool,
     pub magic: Preference,
     pub rare: Preference,
     pub prefer_salvage: bool,

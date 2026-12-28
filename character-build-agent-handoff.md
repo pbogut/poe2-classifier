@@ -1,6 +1,6 @@
 # Character build agent handoff: item review feedback
 
-Please check how you receive and review batches of Path of Exile 2 items. Keep the existing character profile, gear comparisons and pricing workflow. The change is to carry each classification ID through your review and record the verdict locally. The classifier still makes the same decisions. It does not learn from the feedback yet.
+Keep the existing character profile, gear comparisons and pricing workflow. Carry each classification ID through your review and record the verdict locally. Feedback helps check the rules during replay. It never changes a live decision.
 
 ## Check the executable
 
@@ -17,7 +17,7 @@ If the installed commands work, set `classifier=poe2-classifier` instead. Use th
 
 1. If your caller already classifies the batch, have it pass each original item text and its `id`, `action`, `rule` and `reasons` together. Otherwise run `"$classifier" --json < items.txt` once, keeping the usual `--profile` and `--rules` options when applicable. Leave history enabled.
 2. The response is a JSON array in input order. Pair results with the input blocks before sorting or filtering. Check the count. Two copies of the same item get different IDs. Every new run creates new IDs.
-3. Give `REVIEW` items the usual closer look. Use the current build and available market evidence. If you have no defensible verdict, leave the item pending. Flag any valuable item the classifier suggested discarding.
+3. Give `REVIEW` items the usual closer look. Use the current build and available market evidence. Keep `INVALID` items separate and check the diagnostic or recopy the item. Only `VENDOR`, `DISENCHANT` and `SALVAGE` recommend disposal. If you have no defensible verdict, leave the item pending. Flag any valuable item the classifier suggested discarding.
 4. If an ID was lost, inspect `"$classifier" history --since 7d --rule review.unmatched` with the original rule. Match the exact occurrence. If you cannot distinguish repeated copies, skip the write and say why. Older entries without IDs cannot receive feedback.
 
 ## Record your conclusions

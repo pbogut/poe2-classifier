@@ -1,0 +1,214 @@
+//! Ordinary, verified gear needs a positive reason to keep it.
+use super::{Decision, Disposal, Equipment, Metric, Slot, Totals, disposal};
+use crate::{Catalogue, Item, Kind, Stat};
+
+fn added_attack(stat: &Stat) -> bool {
+    stat.template.starts_with("Adds # to # ") && stat.template.ends_with(" to Attacks")
+}
+
+pub(super) fn desirable(slot: Slot, stat: &Stat) -> bool {
+    let s = stat.template.as_str();
+    if slot.attack_weapon() {
+        return (s.starts_with("Adds # to # ") && s.ends_with(" Damage"))
+            || matches!(
+                s,
+                "#% increased Physical Damage"
+                    | "#% increased Elemental Damage with Attacks"
+                    | "#% increased Attack Speed"
+                    | "#% increased Critical Hit Chance"
+                    | "#% to Critical Damage Bonus"
+            );
+    }
+    if matches!(slot, Slot::Caster | Slot::Focus)
+        && matches!(
+            s,
+            "#% increased Spell Damage"
+                | "#% more Spell Damage"
+                | "#% increased Cast Speed"
+                | "#% increased Critical Hit Chance for Spells"
+                | "#% to Critical Damage Bonus for Spells"
+        )
+    {
+        return true;
+    }
+    if matches!(
+        slot,
+        Slot::Gloves | Slot::Quiver | Slot::Ring | Slot::Amulet
+    ) && (added_attack(stat)
+        || matches!(
+            s,
+            "#% increased Attack Speed"
+                | "#% increased Damage with Bow Skills"
+                | "#% increased Critical Hit Chance for Attacks"
+                | "#% increased Cast Speed"
+        ))
+    {
+        return true;
+    }
+    matches!(
+        s,
+        "# to maximum Life"
+            | "#% to Fire Resistance"
+            | "#% to Lightning Resistance"
+            | "#% to Cold Resistance"
+            | "#% to Chaos Resistance"
+            | "#% to all Elemental Resistances"
+            | "#% increased Movement Speed"
+            | "# to Spirit"
+            | "# to maximum Energy Shield"
+            | "# to Armour"
+            | "# to Evasion Rating"
+    ) || !crate::equipment::increased_defences(s).is_empty()
+}
+
+fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
+    use Metric::*;
+    let slot = gear.slot;
+    let life = t.get(Life);
+    let resistance = t.get(ElementalResistance);
+    if life >= 90. && resistance >= 40.
+        || resistance >= 75.
+        || t.get(ChaosResistance) >= 25. && (life >= 70. || resistance >= 35.)
+    {
+        return Some(Decision::review(
+            "defence.combination",
+            t.describe([Life, ElementalResistance, ChaosResistance]),
+        ));
+    }
+    if slot.attack_weapon() {
+        let dps = item.dps()?;
+        let base = Catalogue::bundled().base(item)?;
+        let threshold = if base.item_class.starts_with("Two Hand ")
+            || matches!(slot, Slot::Quarterstaff | Slot::Talisman | Slot::Crossbow)
+        {
+            300.
+        } else {
+            220.
+        };
+        if dps >= threshold
+            || dps >= 160. && t.get(AttackSpeed) >= 15. && item.critical_chance >= Some(15.)
+        {
+            return Some(Decision::review(
+                "weapon.performance",
+                format!("{dps:.2} raw DPS, {}", t.describe([AttackSpeed])),
+            ));
+        }
+    }
+    if matches!(slot, Slot::Caster | Slot::Focus)
+        && t.get(CastSpeed) >= 15.
+        && (t.get(MoreSpellDamage) >= 30. || t.get(SpellDamage) >= 60.)
+    {
+        return Some(Decision::review(
+            "caster.combination",
+            t.describe([SpellDamage, MoreSpellDamage, CastSpeed]),
+        ));
+    }
+    let stats = item.modifiers.iter().flat_map(|m| &m.stats);
+    let amount = |template: &str| {
+        stats
+            .clone()
+            .filter(|s| s.template == template)
+            .map(|s| s.rolls[0].value)
+            .sum::<f64>()
+    };
+    let spirit = amount("# to Spirit");
+    if amount("Grants # additional Skill Slot") > 0. {
+        return Some(Decision::review(
+            "general.skill_slot",
+            "Grants an additional skill slot",
+        ));
+    }
+    let es = item
+        .defences
+        .get("Energy Shield")
+        .copied()
+        .unwrap_or_default();
+    if spirit >= 40. && (es >= 200 || t.get(CastSpeed) >= 15. || life >= 80.) {
+        return Some(Decision::review(
+            "spirit.combination",
+            format!(
+                "{spirit} Spirit, {es} energy shield, {}",
+                t.describe([CastSpeed, Life])
+            ),
+        ));
+    }
+    if matches!(slot, Slot::Ring | Slot::Amulet)
+        && resistance >= 45.
+        && (life >= 60. || amount("# to Accuracy Rating") >= 350.)
+    {
+        return Some(Decision::review(
+            "jewellery.combination",
+            format!(
+                "{}, {} accuracy",
+                t.describe([Life, ElementalResistance]),
+                amount("# to Accuracy Rating")
+            ),
+        ));
+    }
+    if matches!(
+        slot,
+        Slot::Quiver | Slot::Gloves | Slot::Ring | Slot::Amulet
+    ) {
+        for m in &item.modifiers {
+            if matches!(m.kind, Kind::Prefix | Kind::Suffix)
+                && let Some(tier) = m.tier
+                && let Some(stat) = m.stats.iter().find(|s| added_attack(s))
+                && (tier == 1
+                    || tier == 2 && life >= 70.
+                    || t.get(AttackSpeed) >= 14.
+                        && stat.rolls.iter().map(|r| r.value).sum::<f64>() >= 30.)
+            {
+                return Some(Decision::review(
+                    "attack.combination",
+                    format!(
+                        "T{tier} {}, {}",
+                        stat.describe(),
+                        t.describe([AttackSpeed, Life])
+                    ),
+                ));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn decide(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Decision {
+    if let Some(review) = combination(item, gear, t) {
+        return review;
+    }
+    let slot = gear.slot;
+    if slot == Slot::Charm {
+        let Some(limit) = r.max_charm_duration_percent else {
+            return Decision::review("protected.charm", "Rules protect all charms");
+        };
+        return match item.charm.weak(item, limit) {
+            Some(reason) => disposal(item, gear, r, "charm.weak", reason),
+            None => Decision::review(
+                "protected.charm",
+                "Check charm effect, duration and charges",
+            ),
+        };
+    }
+    if gear.defence_percent.is_some_and(|percent| percent >= 250)
+        && item
+            .defences
+            .iter()
+            .any(|(name, &rating)| rating >= if name == "Energy Shield" { 180 } else { 700 })
+    {
+        let ratings = item
+            .defences
+            .iter()
+            .map(|(name, value)| format!("{value} {name}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Decision::review("defence.performance", ratings);
+    }
+    let reason = match item.dps() {
+        Some(dps) => format!("{dps:.2} raw DPS, no strong offensive combination"),
+        None => format!(
+            "No upgrade, crafting or combination rule matched. {}",
+            t.describe([Metric::Life, Metric::ElementalResistance])
+        ),
+    };
+    disposal(item, gear, r, "value.low", reason)
+}

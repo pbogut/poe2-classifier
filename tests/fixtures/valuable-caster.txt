@@ -3,6 +3,7 @@ Rarity: Magic
 Glyphic Torture Wand of Prestidigitation
 --------
 Item Level: 70
+Grants Skill: Level 15 Chaos Bolt
 --------
 { Prefix Modifier "Glyphic" (Tier: 2) }
 49(47-51)% more Spell Damage

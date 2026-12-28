@@ -21,6 +21,7 @@ exceptional_spell_percent = 90
 exceptional_more_spell_percent = 47
 
 [disposal]
+review_by_value = true
 magic = "VENDOR"
 rare = "DISENCHANT"
 prefer_salvage = true

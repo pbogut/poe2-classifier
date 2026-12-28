@@ -72,7 +72,7 @@ Item Level: 65
         (include_str!("fixtures/valuable-caster.txt"), Review, Review),
         (include_str!("fixtures/valuable-melee.txt"), Review, Review),
         (boots, Review, Review),
-        (&unknown, Review, Review),
+        (&unknown, Invalid, Invalid),
     ];
     let batch = cases.iter().map(|c| c.0).collect::<Vec<_>>().join("\n\n");
     let example = Profile::parse(include_str!("../examples/profile.toml")).unwrap();
@@ -84,6 +84,7 @@ Item Level: 65
         assert_eq!(results.len(), cases.len());
         for (subset, range) in [("real", 0..2), ("synthetic", 2..cases.len())] {
             let mut filtered = 0;
+            let mut invalid = 0;
             let mut errors = 0;
             let count = range.len();
             for i in range {
@@ -93,13 +94,14 @@ Item Level: 65
                     &cases[i].2
                 };
                 let result = &results[i];
-                filtered += usize::from(result.action != Review);
+                invalid += usize::from(result.action == Invalid);
+                filtered += usize::from(matches!(result.action, Vendor | Disenchant | Salvage));
                 errors += usize::from(*expected == Review && result.action != Review);
                 assert_eq!(&result.action, expected, "{result:?}");
             }
             println!(
-                "{name}, {subset}: {filtered} filtered, {} review, {errors} incorrect disposals",
-                count - filtered
+                "{name}, {subset}: {filtered} filtered, {invalid} invalid, {} review, {errors} incorrect disposals",
+                count - filtered - invalid
             );
         }
     }

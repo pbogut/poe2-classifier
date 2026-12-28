@@ -140,6 +140,7 @@ pub fn show(selection: &Selection, mut out: impl Write) -> io::Result<()> {
     writeln!(out, "Total items: {total}")?;
     for action in [
         Action::Review,
+        Action::Invalid,
         Action::Vendor,
         Action::Disenchant,
         Action::Salvage,
@@ -180,6 +181,8 @@ pub fn replay(
     let mut unassessed = 0;
     let mut valuable = 0;
     let mut missed = 0;
+    let mut invalid = 0;
+    let mut valuable_invalid = 0;
     selection.for_each(|number, saved| {
         let results = classify_using(&saved.text, catalogue, rules, profile);
         let [current] = results.as_slice() else {
@@ -193,7 +196,11 @@ pub fn replay(
         let entry = saved.id.as_ref().and_then(|id| feedback.get_key_value(id));
         let first = entry.is_none_or(|(id, _)| counted.insert(id));
         let label = entry.map(|(_, assessment)| assessment);
-        let discard = current.action != Action::Review;
+        let discard = matches!(
+            current.action,
+            Action::Vendor | Action::Salvage | Action::Disenchant
+        );
+        invalid += usize::from(current.action == Action::Invalid);
         if first && label.is_some_and(feedback::Assessment::valuable) {
             valuable += 1;
             if discard {
@@ -202,6 +209,13 @@ pub fn replay(
                     out,
                     "WARNING: #{number} · {} · valuable item marked {}",
                     saved.name, current.action
+                )?;
+            } else if current.action == Action::Invalid {
+                valuable_invalid += 1;
+                writeln!(
+                    out,
+                    "WARNING: #{number} · {} · valuable item could not be verified",
+                    saved.name
                 )?;
             }
         }
@@ -218,7 +232,7 @@ pub fn replay(
         }
         if current.action != saved.action {
             changed += 1;
-            left_review += usize::from(saved.action == Action::Review);
+            left_review += usize::from(saved.action == Action::Review && discard);
             writeln!(
                 out,
                 "#{number} · {} -> {} · {}",
@@ -245,6 +259,7 @@ pub fn replay(
     writeln!(out, "Changed actions: {changed}")?;
     writeln!(out, "REVIEW: {before} -> {after}")?;
     writeln!(out, "Left REVIEW: {left_review}")?;
+    writeln!(out, "INVALID: {invalid} ({valuable_invalid} valuable)")?;
     writeln!(out, "Unnecessary reviews avoided: {avoided}/{unnecessary}")?;
     writeln!(out, "Justified reviews removed: {justified}")?;
     writeln!(out, "Uncertain reviews removed: {uncertain}")?;

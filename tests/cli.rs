@@ -74,7 +74,7 @@ fn incomplete_items_report_the_first_problem_in_the_original_batch() {
         assert!(output.status.success() && output.stderr.is_empty());
         if json {
             let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(rows[1]["action"], "REVIEW");
+            assert_eq!(rows[1]["action"], "INVALID");
             assert_eq!(rows[1]["rule"], "protected.incomplete");
             assert_eq!(rows[1]["reasons"][0], expected);
             assert_eq!(rows[1]["stats"]["suffixes"], 1);

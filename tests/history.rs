@@ -33,7 +33,9 @@ fn replay_compares_against_explicit_settings_without_rewriting_history() {
     let strict = tmp.path().join("strict.toml");
     fs::write(
         &strict,
-        include_str!("../config/rules.toml").replace("max_attack_dps = 100", "max_attack_dps = 90"),
+        include_str!("../config/rules.toml")
+            .replace("review_by_value = true", "")
+            .replace("max_attack_dps = 100", "max_attack_dps = 90"),
     )
     .unwrap();
     let settings = [
@@ -54,7 +56,7 @@ fn replay_compares_against_explicit_settings_without_rewriting_history() {
     assert!(
         replay.contains("Was: 92.95 raw DPS exceeds the disposal limit of 90 [review.unmatched]")
     );
-    assert!(replay.contains("[weapon.low_dps]"));
+    assert!(replay.contains("[value.low]"));
     assert!(replay.contains("#3 · REVIEW -> DISENCHANT · Ash Spiral"));
     assert!(replay.contains("Original profile: examples/profile.toml"));
     assert!(replay.contains("Replayed: 3\nChanged actions: 2\nREVIEW: 3 -> 1\nLeft REVIEW: 2"));
@@ -97,9 +99,10 @@ fn history_counts_occurrences_and_inspects_one_rule_without_writing() {
     let before = fs::read(&log).unwrap();
     let summary = run(&tmp, &["history", "--since", "7d"]);
     assert!(summary.contains("Total items: 5"));
-    assert!(summary.contains("REVIEW: 3 (60.0%)"));
+    assert!(summary.contains("REVIEW: 2 (40.0%)"));
+    assert!(summary.contains("INVALID: 1 (20.0%)"));
     assert!(summary.contains("VENDOR: 2 (40.0%)"));
-    assert!(summary.contains("2  protected.tablet\n     1  protected.rarity"));
+    assert!(summary.contains("2  protected.tablet"));
     assert!(!summary.contains("Item Class:"));
     let details = run(&tmp, &["history", "--rule", "protected.tablet"]);
     let row: Value = serde_json::from_slice(before.split(|&b| b == b'\n').nth(1).unwrap()).unwrap();

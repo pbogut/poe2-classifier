@@ -1,6 +1,6 @@
-use poe2_classifier::{Action, Catalogue, Profile, Rules, classify, classify_using};
-
-const DEFAULTS: &str = include_str!("../config/rules.toml");
+mod legacy;
+use legacy::{DEFAULTS, classify};
+use poe2_classifier::{Action, Catalogue, Profile, Rules, classify_using};
 
 fn action(input: &str, settings: &str) -> Action {
     let rules = Rules::parse(settings).unwrap();

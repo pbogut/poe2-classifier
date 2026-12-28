@@ -14,7 +14,7 @@ poe2-classifier --profile examples/profile.toml --json < items.txt
 You can also run `poe2-classifier`, paste text and press Ctrl+D on a new line. For scripts, pipe the text to stdin so it stays out of process arguments. Use English advanced modifier descriptions with affix names, tiers and rolls. Each `Item Class:` line starts a new item. Blank lines between items are optional.
 
 ```text
-VENDOR · Crackling Greatbow of Acclaim · 92.95 raw DPS, weak damage rolls, 0 open prefixes [weapon.low_dps]
+VENDOR · Crackling Greatbow of Acclaim · 92.95 raw DPS, no strong offensive combination [value.low]
 REVIEW · Temple Tablet · Protected tablet [protected.tablet]
 ```
 
@@ -27,8 +27,8 @@ REVIEW · Temple Tablet · Protected tablet [protected.tablet]
     "name": "Crackling Greatbow of Acclaim",
     "base": "Greatbow",
     "action": "VENDOR",
-    "rule": "weapon.low_dps",
-    "reasons": ["92.95 raw DPS, weak damage rolls, 0 open prefixes"],
+    "rule": "value.low",
+    "reasons": ["92.95 raw DPS, no strong offensive combination"],
     "stats": {
       "dps": 92.95,
       "prefixes": 1,
@@ -40,13 +40,13 @@ REVIEW · Temple Tablet · Protected tablet [protected.tablet]
 ]
 ```
 
-Branch on `action` and `rule`. Reason wording can change. `base`, DPS and available affix counts can be `null`. Counts describe the blocks parsed, even if a later check fails. Malformed items with a header get `REVIEW`. Command errors such as an unreadable profile return a nonzero exit code. Diagnostics go to stderr. A caller should keep the original input on error, missing results or `REVIEW`.
+Branch on `action` and `rule`. Reason wording can change. `base`, DPS and available affix counts can be `null`. Counts describe the blocks parsed, even if a later check fails. `INVALID` means the classifier could not parse or verify the equipment. Keep it and check the reason before trying another copy. Only `VENDOR`, `DISENCHANT` and `SALVAGE` recommend disposal. Command errors such as an unreadable profile return a nonzero exit code. Diagnostics go to stderr.
 
 For `protected.incomplete`, the reason identifies the first parsing problem. If a line caused it, the reason quotes that line and gives its number in the full input, counting from 1. Missing fields are named directly. If a stat is missing its modifier header, recopy the item with advanced modifier descriptions so the classifier can check affix names and tiers.
 
 ## Decision history
 
-The CLI appends one JSON line per item to `$XDG_STATE_HOME/poe2-classifier/history.jsonl`, defaulting to `~/.local/state/poe2-classifier/history.jsonl`. It keeps all four actions, repeated copies and malformed items with a header. Each line contains the item text, decision, Unix timestamp in seconds, package version, catalogue update time, and paths to any custom profile and rules. The log stays local. On Linux the CLI creates the directory and file with access restricted to your account.
+The CLI appends one JSON line per item to `$XDG_STATE_HOME/poe2-classifier/history.jsonl`, defaulting to `~/.local/state/poe2-classifier/history.jsonl`. It keeps all actions, repeated copies and malformed items with a header. Each line contains the item text, decision, Unix timestamp in seconds, package version, catalogue update time, and paths to any custom profile and rules. The log stays local. On Linux the CLI creates the directory and file with access restricted to your account.
 
 Use `--no-history` for test runs or private input. Only pass item descriptions. Text inside an item block, including unrecognised lines, can be stored. If logging fails the CLI warns on stderr and still prints its recommendations. History grows until you move or remove the file.
 
@@ -70,7 +70,7 @@ Replay compares the logged decisions with the current classifier and catalogue. 
 
 The defaults are bundled rules and no profile. Pass your usual `--profile` if you want to keep those checks. Saved paths are labels only. Replay never loads a file named in the log.
 
-Replay uses the corrected verdicts from `feedback-stats`. It counts original reviews avoided by assessment, grouping missing feedback and missing assessments together. It also warns about every valuable item now marked for disposal, including unchanged recommendations. The two fractions use the selected unnecessary reviews and the selected valuable items respectively. Check the items leaving `REVIEW`, especially those without feedback.
+Replay uses the corrected verdicts from `feedback-stats`. `Left REVIEW` counts reviews that became disposal recommendations. Replay counts `INVALID` separately and warns about valuable items that fail verification or get a disposal recommendation, including unchanged actions. The two fractions use the selected unnecessary reviews and the selected valuable items respectively. Check the items leaving `REVIEW`, especially those without feedback.
 
 ## Recording feedback
 
@@ -116,7 +116,14 @@ See the [character build agent handoff](character-build-agent-handoff.md) for ba
 
 ## What gets filtered
 
-These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.
+With the bundled `review_by_value = true`, verified ordinary gear defaults to `VENDOR` for normal and magic items and `DISENCHANT` for rares. Quality or ordinary sockets take priority for `SALVAGE`. Uniques stay in `REVIEW`. A full set of affixes, a lone utility roll or a particular item level cannot earn a review. These rules estimate usefulness without checking prices.
+
+The classifier checks the base, class, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. It looks for a profile match, a [protected crafting base](config/crafting-bases.txt), strong individual rolls and useful combinations. A hybrid counts once. Two desirable T1 or T2 affixes or three T3 or better qualify by default. [Slot rules](src/rules/value.rs) also check actual performance. Examples include:
+
+- 90 life with 40% combined elemental resistance, or 75% combined elemental resistance.
+- At least 14% attack speed and an added attack damage roll averaging at least 15 on gloves, quivers, rings or amulets. A T1 added attack roll can qualify on its own.
+- 300 raw DPS on two-handed melee weapons and crossbows, or 220 on other attack weapons. Fast, high-critical weapons can qualify earlier.
+- 15% cast speed with 30% more spell damage or 60% increased spell damage.
 
 For boots, the default review rules cover:
 
@@ -126,15 +133,17 @@ For boots, the default review rules cover:
 - At least 75% combined elemental resistance and a free prefix for missing movement speed.
 - At least 150 displayed energy shield and a free prefix for missing movement speed.
 
-All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element triggers review. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element is invalid. Before disposal, simple local rolls must also agree with the displayed weapon properties.
 
 Attribute requirements accept full names and abbreviations, with optional `(unmet)` or `(augmented)` markers. `Strength` and `Str` count as the same attribute for duplicate checks. An unmet requirement has no effect on the recommendation. The parser accepts `Grants Skill:` with or without a level. Unexpected skills and explicit skill level bonuses stay in review.
 
-Tower Shields, Crest Shields, Targes and Bucklers stay in `REVIEW`. The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
+The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
 
 The parser accepts levels 1 through 100. The base and modifiers must be available at the item's level. For example, the level 13 Felt Cap in [levels.txt](tests/fixtures/levels.txt) has two T7 rolls and 103 evasion, matching 58 from the base plus 45 from the prefix.
 
-The additional `[disposal.screening]` rules apply at every item level. The classifier ignores `min_item_level` and `max_item_level` in older rules files.
+### Legacy rules
+
+Older custom files that omit `review_by_value` under `[disposal]` keep the previous policy, including `REVIEW` for invalid input. Set it to `true` to switch. The following limits apply only to the legacy policy. The classifier ignores `min_item_level` and `max_item_level` in both policies.
 
 - `salvage_normal` and `prefer_salvage` together allow `SALVAGE` for plain normal armour, Foci and weapons with quality or ordinary sockets. The classifier checks the base properties or built-in caster skill. Implicits, explicit modifiers, jewel sockets, runes and protected crafting bases keep the item in review. Normal items never get `DISENCHANT` or `VENDOR`.
 - The other checks apply only to unmatched items with both `allow_utility_rolls` and `allow_moderate_secondary` enabled. All general and profile protections still apply.
@@ -177,7 +186,7 @@ Use complete copies and check recommendations before irreversible actions. A rar
 
 ## Profiles and thresholds
 
-Without `--profile`, only general rules apply. Keep as many TOML files as you like and select one per invocation. Each `[[review]]` entry can only add a review reason. Every minimum in one entry must match. Multiple entries provide alternatives. One safety exception applies: if an entry asks for `evasion` and that slot lacks a displayed evasion rating, the classifier returns `REVIEW` even when another minimum fails.
+Without `--profile`, only general rules apply. Keep as many TOML files as you like and select one per invocation. Each `[[review]]` entry can only add a review reason. Every minimum in one entry must match. Multiple entries provide alternatives.
 
 ```toml
 [[review]]
@@ -195,13 +204,13 @@ See [the example profile](examples/profile.toml). Attack weapon slots are `bow`,
 
 Use percentage points, e.g. `25` for 25%. A profile can flag gear for comparison. It cannot calculate a build's actual damage or resistance after a swap.
 
-To tune the shared rules, copy [config/rules.toml](config/rules.toml), change a value such as `max_attack_dps = 90`, then run:
+To tune the shared rules, copy [config/rules.toml](config/rules.toml), change a value such as `magic = "DISENCHANT"`, then run:
 
 ```sh
 poe2-classifier --rules my-rules.toml < tests/fixtures/real.txt
 ```
 
-That change sends the 92.95 DPS Greatbow to review. Supply a complete rules file. `magic` and `rare` accept `VENDOR` or `DISENCHANT`. Set `prefer_salvage = false` to skip salvage. The compiled defaults remain unchanged.
+That change sends the 92.95 DPS Greatbow to `DISENCHANT`. Supply a complete rules file. `magic` and `rare` accept `VENDOR` or `DISENCHANT`. Set `prefer_salvage = false` to skip salvage. The compiled defaults remain unchanged.
 
 ## Data updates
 

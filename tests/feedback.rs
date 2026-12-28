@@ -30,8 +30,24 @@ fn run(tmp: &TempDir, args: &[&str]) -> String {
 }
 
 fn classify(tmp: &TempDir, text: &str) -> Vec<String> {
-    let result = run(tmp, &["--json", "--text", text]);
-    let items: Vec<Value> = serde_json::from_str(&result).unwrap();
+    ids(&run(tmp, &["--json", "--text", text]))
+}
+
+fn legacy_reviews(tmp: &TempDir, text: &str) -> Vec<String> {
+    let path = tmp.path().join("old.toml");
+    fs::write(
+        &path,
+        include_str!("../config/rules.toml").replace("review_by_value = true", ""),
+    )
+    .unwrap();
+    ids(&run(
+        tmp,
+        &["--json", "--text", text, "--rules", path.to_str().unwrap()],
+    ))
+}
+
+fn ids(result: &str) -> Vec<String> {
+    let items: Vec<Value> = serde_json::from_str(result).unwrap();
     items
         .iter()
         .map(|r| r["id"].as_str().unwrap().into())
@@ -274,6 +290,32 @@ fn replay_checks_corrected_labels_including_unchanged_disposals() {
 }
 
 #[test]
+fn invalid_replays_do_not_count_as_disposals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bad = "Item Class: Boots\nRarity: Rare\nNo Base\n--------\n";
+    let ids = legacy_reviews(&tmp, &bad.repeat(2));
+    success(batch(
+        &tmp,
+        &[],
+        json!([
+            {"id":ids[0],"verdict":"SELL","review":"justified"},
+            {"id":ids[1],"verdict":"VENDOR","review":"unnecessary"}
+        ]),
+    ));
+    let report = run(&tmp, &["replay"]);
+    for line in [
+        "WARNING: #1",
+        "Left REVIEW: 0",
+        "INVALID: 2 (1 valuable)",
+        "Unnecessary reviews avoided: 0/1",
+        "Justified reviews removed: 0",
+        "Valuable items marked for disposal: 0/1",
+    ] {
+        assert!(report.contains(line), "{report}");
+    }
+}
+
+#[test]
 fn stats_use_classification_time_and_skip_damaged_or_missing_records() {
     let tmp = tempfile::tempdir().unwrap();
     assert!(run(&tmp, &["feedback-stats"]).contains("Reviewed items: 0"));
@@ -343,7 +385,7 @@ fn unnecessary_reviews_rank_original_patterns_without_matching_reason_text() {
         .replace("Crackling Greatbow", "Greatbow");
     let short = ring.rsplit_once("{ Suffix").unwrap().0;
     let text = [combined, &helmet, &ring, &bow, &bow, short].join("\n\n");
-    let ids = classify(&tmp, &text);
+    let ids = legacy_reviews(&tmp, &text);
     let rows: Vec<_> = ids
         .iter()
         .map(|id| {
@@ -380,7 +422,7 @@ Item Level: 65
     let armour = "35(33-38)% increased Armour";
     let mana = "+31(27-32) to maximum Mana";
     let text = format!("{helmet}\n{armour}\n{mana}\n\n{helmet}\n{mana}\n{armour}");
-    let ids = classify(&tmp, &text);
+    let ids = legacy_reviews(&tmp, &text);
     for id in ids {
         run(
             &tmp,

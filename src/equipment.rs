@@ -88,6 +88,7 @@ impl Slot {
 
 pub struct Equipment {
     pub slot: Slot,
+    pub defence_percent: Option<u64>,
     pub open_prefixes: usize,
     pub open_suffixes: usize,
     pub requires_attack_screen: bool,
@@ -293,9 +294,10 @@ pub fn inspect<'a>(
         return Err(("protected.tablet", "Protected tablet"));
     }
     let normal = item.rarity == "Normal"
-        && rules.prefer_salvage
-        && rules.screening.as_ref().is_some_and(|s| s.salvage_normal)
-        && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0);
+        && (rules.review_by_value
+            || rules.prefer_salvage
+                && rules.screening.as_ref().is_some_and(|s| s.salvage_normal)
+                && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0));
     if !normal && !matches!(item.rarity.as_str(), "Magic" | "Rare") {
         let reason = if item.rarity.is_empty() {
             item.issue.as_deref().unwrap_or("Missing Rarity")
@@ -326,13 +328,16 @@ pub fn inspect<'a>(
     if base.unresolved_skills {
         return Err(("protected.skills", "Multiple or unresolved granted skills"));
     }
-    let slot = if normal && base.item_class == "Focus" {
+    let slot = if (normal || rules.review_by_value) && base.item_class == "Focus" {
         Slot::Focus
     } else {
         Slot::from_class(&base.item_class)
             .ok_or(("protected.class", "Unsupported equipment class"))?
     };
-    if normal && (!base.implicits.is_empty() || !item.modifiers.is_empty()) {
+    if normal
+        && !rules.review_by_value
+        && (!base.implicits.is_empty() || !item.modifiers.is_empty())
+    {
         return Err(("protected.special", "Normal gear with modifiers"));
     }
     if base.drop_level > u16::from(level) {
@@ -406,7 +411,14 @@ pub fn inspect<'a>(
             && raw <= f64::from(max_critical)
             && (actual * 100.).round() <= (raw * (100. + f64::from(s.max_critical_over_base_percent))).round())
         {
-            return Err(("protected.properties", "High critical hit chance"));
+            return Err((
+                if rules.review_by_value {
+                    "weapon.critical"
+                } else {
+                    "protected.properties"
+                },
+                "High critical hit chance",
+            ));
         }
         requires_attack_screen = true;
     }
@@ -511,7 +523,17 @@ pub fn inspect<'a>(
             .iter()
             .any(|s| s.template.contains("Level of") || s.template.contains("Levels of"))
         {
-            return Err(("protected.skills", "Skill level modifier"));
+            return Err((
+                if rules.review_by_value {
+                    "general.skills"
+                } else {
+                    "protected.skills"
+                },
+                "Skill level modifier",
+            ));
+        }
+        if rules.review_by_value && !block.stats.iter().all(crate::Stat::valid_precision) {
+            return Err(UNKNOWN);
         }
         match block.kind {
             Kind::Implicit => {
@@ -519,7 +541,8 @@ pub fn inspect<'a>(
                 let def = data.modifiers.get(id).ok_or(UNKNOWN)?;
                 if !block.name.is_empty()
                     || block.tier.is_some()
-                    || !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
+                    || !rules.review_by_value
+                        && !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
                     || Some(def) != bundled.modifiers.get(id)
                     || !def.matches(block)
                 {
@@ -528,7 +551,8 @@ pub fn inspect<'a>(
             }
             Kind::Rune => return Err(("protected.rune", "Socketed rune needs review")),
             Kind::Prefix | Kind::Suffix => {
-                if slot == Slot::Shield
+                if !rules.review_by_value
+                    && slot == Slot::Shield
                     && !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
                 {
                     return Err(UNKNOWN);
@@ -565,14 +589,40 @@ pub fn inspect<'a>(
     if implicits.next().is_some() {
         return Err(("protected.implicit", "Missing base implicit"));
     }
-    if slot == Slot::Shield && defence_bonuses(item).is_none() {
+    let defence_percent = if slot == Slot::Shield
+        || rules.review_by_value && (slot.armour() || slot == Slot::Focus)
+    {
+        Some(
+            defence_bonuses(item)
+                .ok_or((
+                    "protected.properties",
+                    "Missing or inconsistent displayed defences",
+                ))?
+                .percent_of_base,
+        )
+    } else {
+        None
+    };
+    if rules.review_by_value && slot.attack_weapon() && !consistent_attack(item) {
         return Err((
-            "protected.properties",
-            "Missing or inconsistent displayed defences",
+            "protected.damage",
+            "Cannot verify displayed weapon properties",
         ));
+    }
+    if rules.review_by_value && slot == Slot::Caster {
+        let skill = item
+            .granted_skill
+            .as_deref()
+            .and_then(|s| s.strip_prefix("Level "))
+            .and_then(|s| s.split_once(' '));
+        if !matches!(skill, Some((level, name)) if matches!(level.parse::<u8>(), Ok(1..=20)) && base.skill.as_deref() == Some(name))
+        {
+            return Err(("protected.skills", "Cannot verify the granted skill"));
+        }
     }
     Ok(Equipment {
         slot,
+        defence_percent,
         open_prefixes: limit - prefixes,
         open_suffixes: limit - suffixes,
         requires_attack_screen,

@@ -154,7 +154,7 @@ Adds 1(1-3) to 54(48-59) Lightning damage to Attacks
 {footer}"
     );
     let result = &classify(&quiver)[0];
-    assert_eq!(result.rule, "review.unmatched");
+    assert_eq!(result.rule, "attack.combination");
     assert_eq!(result.action, Action::Review);
     assert_eq!(result.stats.open_suffixes, Some(1));
     let wrong = quiver.replace("a Bow.", "a Spear.");
@@ -168,7 +168,7 @@ Adds 1(1-3) to 54(48-59) Lightning damage to Attacks
 fn missing_affix_headers_request_an_advanced_copy() {
     let input = "Item Class: Gloves\nRarity: Rare\nWeak Grip\nHardened Bracers\n--------\nItem Level: 70\n--------\n+8 to maximum Life";
     let result = &classify(input)[0];
-    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.action, Action::Invalid);
     assert_eq!(result.rule, "protected.incomplete");
     assert!(result.reasons[0].contains("recopy with advanced modifier descriptions"));
     assert!(result.reasons[0].contains("line 8: \"+8 to maximum Life\""));
@@ -368,8 +368,8 @@ Allies in your Presence deal 7(7-11) to 16(14-20) added Attack Physical Damage"#
     assert_eq!(item.issue, None);
     assert_eq!(item.spirit, Some(100));
     let result = &classify(sceptre)[0];
-    assert_eq!(result.rule, "review.unmatched");
-    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.rule, "value.low");
+    assert_eq!(result.action, Action::Vendor);
     for invalid in ["0", "-1", "100%", "1.5", "100\nSpirit: 100"] {
         let input = sceptre.replace("Spirit: 100", &format!("Spirit: {invalid}"));
         assert_eq!(classify(&input)[0].rule, "protected.incomplete");
@@ -458,7 +458,7 @@ fn orphaned_stats_after_blank_lines_stay_with_the_item() {
         let text = format!("{before_suffix}\n{stat}\n\nIs this worth 2 ex?");
         assert_eq!(
             poe2_classifier::classify(&text)[0].action,
-            poe2_classifier::Action::Review,
+            poe2_classifier::Action::Invalid,
             "{stat}"
         );
     }

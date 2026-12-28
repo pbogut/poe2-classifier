@@ -4,6 +4,22 @@ use crate::{Action, Catalogue, Item, Kind, Profile, Rules, Stat};
 use std::collections::BTreeMap;
 
 mod screening;
+mod value;
+
+pub(crate) fn inspection_failure(item: &Item, rule: &'static str, reason: &str) -> Decision {
+    match (item.rarity.as_str(), rule) {
+        ("Unique", _) => Decision::review("protected.unique", "Unique item"),
+        ("Quest", _) => Decision::review("protected.quest", "Quest item"),
+        (_, "protected.jewel" | "protected.tablet" | "protected.special" | "protected.class") => {
+            Decision::review(rule, reason)
+        }
+        ("Currency", _) => Decision::review(rule, "Currency or exchange item"),
+        (_, "protected.implicit" | "protected.rune" | "general.skills" | "weapon.critical") => {
+            Decision::review(rule, reason)
+        }
+        _ => Decision::invalid(rule, reason),
+    }
+}
 
 pub(crate) struct Decision {
     pub action: Action,
@@ -12,6 +28,14 @@ pub(crate) struct Decision {
 }
 
 impl Decision {
+    pub fn invalid(rule: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            action: Action::Invalid,
+            rule,
+            reasons: vec![reason.into()],
+        }
+    }
+
     pub fn review(rule: &'static str, reason: impl Into<String>) -> Self {
         Self {
             action: Action::Review,
@@ -224,7 +248,13 @@ fn shield(item: &Item, gear: &Equipment, t: &Totals, block: u8) -> Decision {
     )
 }
 
-fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Decision> {
+fn general(
+    item: &Item,
+    gear: &Equipment,
+    t: &Totals,
+    r: &General,
+    by_value: bool,
+) -> Option<Decision> {
     if let Some(base) = &item.base
         && r.crafting_bases.contains(base)
     {
@@ -234,7 +264,10 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
         ));
     }
     if let Some(block) = item.block_chance {
-        return Some(shield(item, gear, t, block));
+        let decision = shield(item, gear, t, block);
+        if !by_value || decision.rule == "shield.combination" {
+            return Some(decision);
+        }
     }
     let rolls = item
         .modifiers
@@ -242,7 +275,13 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
         .filter(|m| matches!(m.kind, Kind::Prefix | Kind::Suffix))
         .filter_map(|m| {
             let tier = m.tier.filter(|&tier| tier <= r.triple_tier)?;
-            let stat = m.stats.iter().find(|s| desirable(gear.slot, s))?;
+            let stat = m.stats.iter().find(|s| {
+                if by_value {
+                    value::desirable(gear.slot, s)
+                } else {
+                    desirable(gear.slot, s)
+                }
+            })?;
             Some((tier, stat))
         })
         .collect::<Vec<_>>();
@@ -284,6 +323,18 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
             gear.open_suffixes,
         ),
     ] {
+        if by_value
+            && matches!(
+                key,
+                FireResistance | ColdResistance | LightningResistance | Life
+            )
+            && (item.rarity != "Magic"
+                || !item.modifiers.iter().any(|m| {
+                    m.tier == Some(1) && m.stats.iter().any(|s| value::desirable(gear.slot, s))
+                }))
+        {
+            continue;
+        }
         if free > 0 && t.get(key) >= minimum.into() {
             return Some(Decision::review(
                 "general.craft",
@@ -775,7 +826,9 @@ fn disposal(
         ));
         Action::Salvage
     } else {
-        match if item.rarity == "Magic" {
+        match if item.rarity == "Normal" {
+            Preference::Vendor
+        } else if item.rarity == "Magic" {
             r.magic
         } else {
             r.rare
@@ -798,9 +851,18 @@ pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Pro
     } else {
         None
     }
-    .or_else(|| general(item, gear, &totals, &rules.general));
+    .or_else(|| {
+        general(
+            item,
+            gear,
+            &totals,
+            &rules.general,
+            rules.disposal.review_by_value,
+        )
+    });
     for criterion in &profile.review {
-        if criterion.slot == gear.slot
+        if !rules.disposal.review_by_value
+            && criterion.slot == gear.slot
             && criterion.minimum.contains_key(&Metric::Evasion)
             && !totals.0.contains_key(&Metric::Evasion)
         {
@@ -824,6 +886,9 @@ pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Pro
                 review = Some(Decision::review("profile.match", reason));
             }
         }
+    }
+    if rules.disposal.review_by_value {
+        return review.unwrap_or_else(|| value::decide(item, gear, &totals, &rules.disposal));
     }
     let decision = review
         .or_else(|| low_value(item, gear, &totals, &rules.disposal))

@@ -17,7 +17,7 @@ fn reference_items_are_known() {
 }
 
 #[test]
-fn foci_resolve_to_known_but_unsupported_bases() {
+fn verified_foci_are_screened_like_armour() {
     let input = r#"Item Class: Foci
 Rarity: Magic
 Celestial Oracular Focus
@@ -33,8 +33,8 @@ Item Level: 66
 32(27-32)% increased Energy Shield
 +24(21-26) to maximum Mana"#;
     let result = &classify(input)[0];
-    assert_eq!(result.action, Action::Review);
-    assert_eq!(result.rule, "protected.class");
+    assert_eq!(result.action, Action::Salvage);
+    assert_eq!(result.rule, "value.low");
     assert_eq!(
         classify(&input.replace("Foci", "Wands"))[0].rule,
         "protected.base"
@@ -47,12 +47,7 @@ fn copied_boots_count_eligible_tiers_with_underscored_ids() {
     let items = classify(copied);
     assert_eq!(
         items.iter().map(|i| i.rule).collect::<Vec<_>>(),
-        [
-            "weapon.low_dps",
-            "boots.open_prefix",
-            "weapon.low_dps",
-            "caster.weak"
-        ]
+        ["value.low", "boots.open_prefix", "value.low", "value.low"]
     );
     assert_eq!(items[1].action, Action::Review);
     assert_eq!(items[3].action, Action::Salvage);

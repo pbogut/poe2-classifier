@@ -48,6 +48,23 @@ impl Stat {
             || self.rolls.iter().all(|r| r.value.fract() == 0.)
     }
 
+    pub(crate) fn valid_precision(&self) -> bool {
+        let scale = match self.template.as_str() {
+            "Leeches #% of Physical Damage as Life"
+            | "Leeches #% of Physical Damage as Mana"
+            | "Leech #% of Physical Attack Damage as Life"
+            | "Leech #% of Physical Attack Damage as Mana"
+            | "Regenerate #% of maximum Life per second" => 100.,
+            "# Life Regeneration per second"
+            | "Allies in your Presence Regenerate # Life per second"
+            | "Flasks gain # charges per Second" => 10.,
+            _ => 1.,
+        };
+        self.rolls
+            .iter()
+            .all(|r| (r.value * scale).round() / scale == r.value)
+    }
+
     pub(crate) fn describe(&self) -> String {
         let mut parts = self.template.split('#');
         let mut text = parts.next().unwrap_or_default().to_owned();

@@ -1,12 +1,11 @@
-use poe2_classifier::{
-    Action, Catalogue, Classification, Profile, Rules, classify, classify_using, classify_with,
-};
+mod legacy;
+use legacy::{DEFAULTS, classify, classify_with};
+use poe2_classifier::{Action, Catalogue, Classification, Profile, Rules, classify_using};
 
 const REAL: &str = include_str!("fixtures/real.txt");
 const RING: &str = include_str!("fixtures/weak-ring.txt");
 const GLOVES: &str = include_str!("fixtures/weak-gloves.txt");
 const PROFILE: &str = include_str!("../examples/profile.toml");
-const DEFAULTS: &str = include_str!("../config/rules.toml");
 const ARMOUR: &str = include_str!("fixtures/armour.txt");
 
 fn one(text: &str) -> Classification {
@@ -784,7 +783,7 @@ fn all_resistances_count_three_times_and_chaos_is_separate() {
             "+17(16-20)% to Lightning Resistance",
             "+6(4-7)% to Chaos Resistance",
         );
-    for (threshold, expected) in [(30, "profile.match"), (31, "review.unmatched")] {
+    for (threshold, expected) in [(30, "profile.match"), (31, "value.low")] {
         let p = Profile::parse(&format!("[[review]]\nslot='ring'\nminimum={{elemental_resistance={threshold},chaos_resistance=6}}")).unwrap();
         let result = classify_using(&text, Catalogue::bundled(), &Rules::default(), &p);
         assert_eq!(result[0].rule, expected, "{result:?}");
@@ -813,10 +812,10 @@ fn profile_evasion_uses_displayed_rating() {
         (GLOVES.replace("136", "0"), "protected.properties"),
         (GLOVES.replace("136", "12"), "protected.properties"),
         (GLOVES.replace("136", "124"), "protected.properties"),
-        (GLOVES.replace("136", "163"), "profile.match"),
+        (GLOVES.replace("136", "163"), "protected.properties"),
         (
             GLOVES.replace("Evasion Rating: 136 (augmented)", ""),
-            "profile.missing",
+            "protected.properties",
         ),
     ] {
         let result = classify_using(&input, Catalogue::bundled(), &Rules::default(), &profile);

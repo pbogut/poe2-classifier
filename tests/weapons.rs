@@ -1,7 +1,8 @@
-use poe2_classifier::{Action, Catalogue, Profile, Rules, classify, classify_using, classify_with};
+mod legacy;
+use legacy::{DEFAULTS, classify, classify_with};
+use poe2_classifier::{Action, Catalogue, Profile, Rules, classify_using};
 
 const COPIED: &str = include_str!("fixtures/copied.txt");
-const DEFAULTS: &str = include_str!("../config/rules.toml");
 
 #[test]
 fn leech_alone_is_not_an_offensive_modifier_in_review_statistics() {

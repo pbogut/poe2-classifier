@@ -53,7 +53,7 @@ Grants Skill: Parry
 --------
 { Prefix Modifier "Adamant" (Tier: 1) }
 26(25-30)% increased Block chance"#;
-    assert_eq!(classify(targe)[0].rule, "protected.shield");
+    assert_eq!(classify(targe)[0].action, Action::Vendor);
     let with_fire = targe.replace("Grand Targe", "Grand Targe of the Volcano")
         + "\n{ Suffix Modifier \"of the Volcano\" (Tier: 3) }\n+35(31-35)% to Fire Resistance";
     let result = &classify(&with_fire)[0];
@@ -75,7 +75,7 @@ fn block_with_life_also_reports_a_profile_match() {
 }
 
 #[test]
-fn shields_with_plain_block_keep_their_base_skill_and_stay_protected() {
+fn shields_with_plain_block_and_weak_rolls_can_be_salvaged() {
     for (class, base, block, defences, skill) in [
         (
             "Bucklers",
@@ -104,8 +104,8 @@ fn shields_with_plain_block_keep_their_base_skill_and_stay_protected() {
         );
         assert_eq!(parse(&text)[0].block_chance, Some(block));
         let result = &classify(&text)[0];
-        assert_eq!(result.action, Action::Review);
-        assert_eq!(result.rule, "protected.shield", "{result:?}");
+        assert_eq!(result.action, Action::Salvage);
+        assert_eq!(result.rule, "value.low", "{result:?}");
         assert_eq!(result.stats.open_prefixes, Some(1));
     }
 }
@@ -145,7 +145,7 @@ fn block_does_not_bypass_equipment_checks() {
         (TOWER.replace("Tier: 1", "Tier: 2"), "protected.tier"),
     ] {
         let result = &classify(&text)[0];
-        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.action, Action::Invalid);
         assert_eq!(result.rule, rule, "{text}");
     }
 }
