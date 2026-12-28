@@ -391,3 +391,181 @@ Gain 6(6-9) Mana per enemy killed
         assert_eq!(classify(text)[0].rule, "review.unmatched");
     }
 }
+
+#[test]
+fn rare_armour_checks_final_defences_and_support() {
+    let robe = r#"Item Class: Body Armours
+Rarity: Rare
+Test Veil
+Vile Robe
+--------
+Energy Shield: 247
+Sockets: S
+Item Level: 67
+{ Prefix Modifier "High Priest's" (Tier: 3) }
++19(17-20) to maximum Energy Shield
+30(27-32)% increased Energy Shield
+{ Suffix Modifier "of the Whelpling" (Tier: 8) }
++8(6-10)% to Fire Resistance
+{ Suffix Modifier "of Buffering" (Tier: 3) }
+17(16-19)% increased Energy Shield Recharge Rate
+{ Suffix Modifier "of Damping" (Tier: 5) }
+39(36-40)% reduced Ignite Duration on you"#;
+    assert_eq!(classify(robe)[0].rule, "armour.relative_defence");
+    assert_eq!(classify(robe)[0].action, Action::Salvage);
+    let quality = robe.replace("Energy Shield: 247", "Quality: +20%\nEnergy Shield: 296");
+    let chaos = robe
+        .replace("of the Whelpling\" (Tier: 8)", "of the Lost\" (Tier: 6)")
+        .replace(
+            "+8(6-10)% to Fire Resistance",
+            "+5(4-7)% to Chaos Resistance",
+        );
+    for text in [&quality, &chaos] {
+        assert_eq!(classify(text)[0].rule, "review.unmatched");
+    }
+    let defence_limit = |value| {
+        DEFAULTS.replace(
+            "max_base_defence_percent = 170",
+            &format!("max_base_defence_percent = {value}"),
+        )
+    };
+    assert_eq!(action(&quality, &defence_limit(174)), Action::Salvage);
+    assert_eq!(action(robe, &defence_limit(144)), Action::Review);
+    assert_eq!(action(robe, &defence_limit(145)), Action::Salvage);
+    for text in [
+        robe.replace("247", "246"),
+        robe.replace("19(", "19.5("),
+        robe.replace("Energy Shield: 247", ""),
+        robe.split("{ Suffix Modifier \"of Damping")
+            .next()
+            .unwrap()
+            .into(),
+    ] {
+        assert_eq!(classify(&text)[0].action, Action::Review);
+    }
+}
+
+#[test]
+fn hybrid_defences_require_both_ratings_and_little_life() {
+    let helmet = r#"Item Class: Helmets
+Rarity: Rare
+Test Crown
+Lavish Crown
+--------
+Armour: 246
+Energy Shield: 70
+Item Level: 68
+{ Prefix Modifier "Dolphin's" (Tier: 3) }
+30(27-32)% increased Armour and Energy Shield
++24(21-26) to maximum Mana
+{ Prefix Modifier "Hunter's" (Tier: 3) }
++242(237-346) to Accuracy Rating
+{ Prefix Modifier "Visionary's" (Tier: 2) }
+33(33-38)% increased Armour and Energy Shield
++39(33-41) to maximum Life
+{ Suffix Modifier "of the Cloud" (Tier: 8) }
++7(6-10)% to Lightning Resistance"#;
+    assert_eq!(classify(helmet)[0].rule, "armour.relative_defence");
+    for text in [
+        helmet.replace("246", "245"),
+        helmet.replace("70", "71"),
+        helmet.replace("+39", "+40"),
+        helmet.replace("Armour: 246", ""),
+    ] {
+        assert_eq!(classify(&text)[0].action, Action::Review);
+    }
+    let profile = Profile::parse("[[review]]\nslot='helmet'\nminimum={life=39}").unwrap();
+    assert_eq!(
+        classify_using(helmet, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+}
+
+#[test]
+fn rare_casters_require_verified_skills_and_limited_total_mana() {
+    let staff = r#"Item Class: Staves
+Rarity: Rare
+Test Post
+Reaping Staff
+--------
+Item Level: 68
+Grants Skill: Level 14 Reap
+{ Prefix Modifier "Beryl" (Tier: 11) }
++27(20-28) to maximum Mana
+{ Prefix Modifier "Wizard's" (Tier: 5) }
+20(19-21)% more Spell Damage
++53(49-56) to maximum Mana
+{ Suffix Modifier "of Bliss" (Tier: 3) }
+70(60-74)% increased Mana Regeneration Rate
+{ Suffix Modifier "of the Pupil" (Tier: 8) }
++7(5-8) to Intelligence"#;
+    assert_eq!(classify(staff)[0].rule, "caster.utility");
+    let moderate = staff
+        .replace("of the Pupil\" (Tier: 8)", "of the Sage\" (Tier: 3)")
+        .replace("+7(5-8) to Intelligence", "+25(25-27) to Intelligence")
+        .replace("of Bliss\" (Tier: 3)", "of Elation\" (Tier: 4)")
+        .replace("70(60-74)", "45(45-59)");
+    let settings = DEFAULTS.replace("max_attribute = 16", "max_attribute = 25");
+    assert_eq!(action(&moderate, &settings), Action::Review);
+    let one = moderate
+        .replace("of Elation\" (Tier: 4)", "of Joy\" (Tier: 5)")
+        .replace("45(45-59)", "30(30-44)");
+    assert_eq!(action(&one, &settings), Action::Disenchant);
+    for text in [
+        staff.replace("14 Reap", "16 Reap"),
+        staff.replace("14 Reap", "14 Firebolt"),
+        staff.replace("+27(", "+28("),
+        staff.replace("20(19", "21(19"),
+        staff.replace("70(60", "71(60"),
+        staff.replace("70(60", "69.5(60"),
+        format!(
+            "{staff}\n{{ Suffix Modifier \"of Talent\" (Tier: 7) }}\n15(14-18)% increased Cast Speed"
+        ),
+    ] {
+        assert_eq!(classify(&text)[0].action, Action::Review, "{text}");
+    }
+    for rules in [
+        DEFAULTS.replace("max_skill_level = 15", "max_skill_level = 13"),
+        DEFAULTS.replace(
+            "max_staff_more_spell_percent = 37",
+            "max_staff_more_spell_percent = 19",
+        ),
+        DEFAULTS.replace(
+            "allow_moderate_secondary = true",
+            "allow_moderate_secondary = false",
+        ),
+        DEFAULTS
+            .split("[disposal.screening.rare]")
+            .next()
+            .unwrap()
+            .into(),
+    ] {
+        assert_eq!(action(staff, &rules), Action::Review);
+    }
+}
+
+#[test]
+fn exposure_needs_to_be_low_and_unpaired() {
+    let staff = r#"Item Class: Staves
+Rarity: Rare
+Test Pillar
+Pyrophyte Staff
+--------
+Item Level: 67
+Grants Skill: Level 14 Solar Orb
+{ Prefix Modifier "Beryl" (Tier: 11) }
++21(20-28) to maximum Mana
+{ Suffix Modifier "of the Student" (Tier: 7) }
++10(9-12) to Intelligence
+{ Suffix Modifier "of Decline" (Tier: 2) }
+30(25-40)% increased Exposure Effect
+{ Suffix Modifier "of the Apt" (Tier: 4) }
+20% reduced Attribute Requirements"#;
+    assert_eq!(classify(staff)[0].rule, "caster.utility");
+    let paired = format!(
+        "{staff}\n{{ Prefix Modifier \"Wizard's\" (Tier: 5) }}\n19(19-21)% more Spell Damage\n+50(49-56) to maximum Mana"
+    );
+    for text in [paired, staff.replace("30(", "31(")] {
+        assert_eq!(classify(&text)[0].rule, "review.unmatched");
+    }
+}

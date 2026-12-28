@@ -658,13 +658,15 @@ fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<
         if !b.implicits.is_empty() || !b.tags.iter().any(|tag| tag == "armour") {
             return None;
         }
-        let Some((added, percent)) = defence_bonuses(item) else {
+        let Some(bonuses) = defence_bonuses(item) else {
             return Some(Decision::review(
                 "protected.properties",
                 "Missing or inconsistent displayed defences",
             ));
         };
-        if added > r.max_flat_defence.into() || percent > r.max_defence_percent.into() {
+        if bonuses.flat > r.max_flat_defence.into()
+            || bonuses.percent > r.max_defence_percent.into()
+        {
             return Some(Decision::review(
                 "armour.defences",
                 "Combined local defence bonuses exceed the weak roll limits",

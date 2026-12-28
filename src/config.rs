@@ -83,6 +83,17 @@ pub(crate) struct Screening {
     pub salvage_normal: bool,
     pub magic: Option<MagicLimits>,
     pub attack: Option<AttackScreen>,
+    pub rare: Option<RareLimits>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RareLimits {
+    pub max_base_defence_percent: u16,
+    pub max_more_spell_percent: u16,
+    pub max_caster_mana: u16,
+    pub max_mana_regeneration_percent: u16,
+    pub max_exposure_percent: u16,
 }
 
 #[derive(Deserialize)]

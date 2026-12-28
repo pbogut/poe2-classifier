@@ -112,16 +112,22 @@ pub fn increased_defences(template: &str) -> &'static [&'static str] {
     }
 }
 
-// Verify every displayed defence and return the largest combined local
-// bonuses to any single rating. Hybrid modifiers affect both ratings.
-pub fn defence_bonuses(item: &Item) -> Option<(u64, u64)> {
+#[derive(Default)]
+pub struct DefenceBonuses {
+    pub flat: u64,
+    pub percent: u64,
+    pub percent_of_base: u64,
+}
+
+// Verify every displayed defence and keep the largest bonus of each kind
+// across ratings. Hybrid modifiers affect both ratings.
+pub fn defence_bonuses(item: &Item) -> Option<DefenceBonuses> {
     if item.defences.is_empty() {
         return None;
     }
     let base = Catalogue::bundled().base(item)?;
     let p = &base.properties;
-    let mut max_added = 0;
-    let mut max_percent = 0;
+    let mut bonuses = DefenceBonuses::default();
     let quality = 100 + u64::from(item.quality.unwrap_or(0));
     for (name, range, flat) in [
         ("Armour", &p.armour, "# to Armour"),
@@ -150,10 +156,15 @@ pub fn defence_bonuses(item: &Item) -> Option<(u64, u64)> {
         if !(rating(range.min)..=rating(range.max)).contains(&u64::from(actual)) {
             return None;
         }
-        max_added = max_added.max(added);
-        max_percent = max_percent.max(percent);
+        bonuses.flat = bonuses.flat.max(added);
+        bonuses.percent = bonuses.percent.max(percent);
+        if range.min == 0 {
+            return None;
+        }
+        let relative = (100 * u64::from(actual)).div_ceil(u64::from(range.min));
+        bonuses.percent_of_base = bonuses.percent_of_base.max(relative);
     }
-    Some((max_added, max_percent))
+    Some(bonuses)
 }
 
 // These implicits appear as a skill property instead of an implicit block.

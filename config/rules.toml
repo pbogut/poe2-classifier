@@ -92,3 +92,11 @@ max_base_dps_percent = 200
 max_class_limit_percent = 150
 max_local_critical_percent = 35
 max_critical_over_base_percent = 15
+
+[disposal.screening.rare]
+# Compare each displayed defence, including quality, with its own base value.
+max_base_defence_percent = 170
+max_more_spell_percent = 20
+max_caster_mana = 80
+max_mana_regeneration_percent = 70
+max_exposure_percent = 30

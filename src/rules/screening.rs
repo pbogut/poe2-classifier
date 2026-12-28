@@ -1,6 +1,6 @@
 //! Additional checks for otherwise unmatched, verified equipment.
 use super::{Decision, Disposal, Equipment, Metric, Slot, Totals, defence_bonuses, disposal};
-use crate::config::{AttackScreen, MagicLimits};
+use crate::config::{AttackScreen, MagicLimits, RareLimits};
 use crate::equipment::{base_dps, consistent_attack};
 use crate::{Catalogue, Item, Kind, Modifier, Stat};
 
@@ -76,8 +76,10 @@ fn magic(
         Slot::Quiver if item.quality.is_none() && item.sockets.is_none() => "quiver.utility",
         Slot::Ring | Slot::Amulet => "jewellery.utility",
         slot if slot.armour() => {
-            let (flat, percent) = defence_bonuses(item)?;
-            if flat > r.max_flat_defence.into() || percent > r.max_defence_percent.into() {
+            let bonuses = defence_bonuses(item)?;
+            if bonuses.flat > r.max_flat_defence.into()
+                || bonuses.percent > r.max_defence_percent.into()
+            {
                 return None;
             }
             "armour.utility"
@@ -208,6 +210,149 @@ fn attack(
     ))
 }
 
+fn rare_armour(
+    item: &Item,
+    gear: &Equipment,
+    t: &Totals,
+    r: &Disposal,
+    s: &RareLimits,
+) -> Option<Decision> {
+    use Metric::{ElementalResistance, Life, Mana};
+    let base = Catalogue::bundled().base(item)?;
+    if !base.implicits.is_empty()
+        || !base.tags.iter().any(|tag| tag == "armour")
+        || gear.open_prefixes > 0 && gear.open_suffixes > 0
+        || t.get(Life) > r.max_life.into()
+        || t.get(Mana) > r.max_mana.into()
+        || t.get(ElementalResistance) > r.max_elemental_resistance.into()
+    {
+        return None;
+    }
+    let mut used_secondary = false;
+    for block in affixes(item) {
+        let tier = block.tier?;
+        if tier == 1 || tier == 2 && gear.open_prefixes > 0 {
+            return None;
+        }
+        let mut secondary = false;
+        for stat in &block.stats {
+            if !stat.valid_disposal_rolls() {
+                return None;
+            }
+            match stat.template.as_str() {
+                "# to maximum Life"
+                | "# to maximum Mana"
+                | "#% to Fire Resistance"
+                | "#% to Cold Resistance"
+                | "#% to Lightning Resistance"
+                | "# to Armour"
+                | "# to Evasion Rating"
+                | "# to maximum Energy Shield" => (),
+                template if !super::increased_defences(template).is_empty() => (),
+                "# to Accuracy Rating"
+                | "# to Stun Threshold"
+                | "#% increased Energy Shield Recharge Rate"
+                | "#% reduced Attribute Requirements"
+                | "#% reduced Chill Duration on you"
+                | "#% reduced Freeze Duration on you"
+                | "#% reduced Shock duration on you"
+                | "#% reduced Ignite Duration on you"
+                | "#% reduced Poison Duration on you"
+                | "#% reduced Duration of Bleeding on You" => {
+                    match super::strength(stat, tier, gear.slot, r, false) {
+                        super::Strength::Weak => (),
+                        super::Strength::Secondary => secondary = true,
+                        super::Strength::Protected => return None,
+                    }
+                }
+                _ => return None,
+            }
+        }
+        if used_secondary && secondary {
+            return None;
+        }
+        used_secondary |= secondary;
+    }
+    let bonuses = defence_bonuses(item)?;
+    if bonuses.flat > r.max_flat_defence.into()
+        || bonuses.percent_of_base > s.max_base_defence_percent.into()
+    {
+        return None;
+    }
+    Some(disposal(
+        item,
+        gear,
+        r,
+        "armour.relative_defence",
+        format!(
+            "Defences at most {}% of base, {}",
+            bonuses.percent_of_base,
+            t.describe([Life, Mana, ElementalResistance])
+        ),
+    ))
+}
+
+fn rare_caster(
+    item: &Item,
+    gear: &Equipment,
+    t: &Totals,
+    r: &Disposal,
+    s: &RareLimits,
+) -> Option<Decision> {
+    use Metric::{Mana, MoreSpellDamage};
+    let skill = super::weak_caster(item, t, r.caster.as_ref()?)?;
+    let damage = t.get(MoreSpellDamage);
+    if damage > s.max_more_spell_percent.into() || t.get(Mana) > s.max_caster_mana.into() {
+        return None;
+    }
+    let mut used_secondary = false;
+    for block in affixes(item) {
+        let tier = block.tier?;
+        let mut secondary = false;
+        for stat in &block.stats {
+            let cap = match stat.template.as_str() {
+                "#% increased Exposure Effect" if damage == 0. && tier >= 2 => {
+                    s.max_exposure_percent
+                }
+                _ if tier < 3 => return None,
+                "#% more Spell Damage" => s.max_more_spell_percent,
+                "# to maximum Mana" => s.max_caster_mana,
+                "#% increased Mana Regeneration Rate" => {
+                    // This check allows larger regeneration rolls, but they still
+                    // use the same secondary allowance as a moderate attribute.
+                    secondary |=
+                        super::strength(stat, tier, gear.slot, r, false) != super::Strength::Weak;
+                    s.max_mana_regeneration_percent
+                }
+                "# to Intelligence" | "# to Strength" | "# to Dexterity" => {
+                    match super::strength(stat, tier, gear.slot, r, false) {
+                        super::Strength::Weak => (),
+                        super::Strength::Secondary => secondary = true,
+                        super::Strength::Protected => return None,
+                    }
+                    r.max_attribute
+                }
+                "#% reduced Attribute Requirements" => 35,
+                _ => return None,
+            };
+            if !within(stat, cap) {
+                return None;
+            }
+        }
+        if used_secondary && secondary {
+            return None;
+        }
+        used_secondary |= secondary;
+    }
+    Some(disposal(
+        item,
+        gear,
+        r,
+        "caster.utility",
+        format!("{skill}, {}", t.describe([MoreSpellDamage, Mana])),
+    ))
+}
+
 pub(super) fn weak(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     let s = r.screening_for(item)?;
     if !matches!(item.rarity.as_str(), "Magic" | "Rare")
@@ -226,5 +371,10 @@ pub(super) fn weak(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> O
     if item.rarity == "Magic" {
         return magic(item, gear, t, r, s.magic.as_ref()?);
     }
-    None
+    let limits = s.rare.as_ref()?;
+    match gear.slot {
+        Slot::Caster => rare_caster(item, gear, t, r, limits),
+        slot if slot.armour() => rare_armour(item, gear, t, r, limits),
+        _ => None,
+    }
 }
