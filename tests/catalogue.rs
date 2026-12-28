@@ -85,3 +85,50 @@ fn reject_incompatible_or_incomplete_catalogue() {
     data.modifiers.remove("LocalAddedLightningDamage4");
     assert!(Catalogue::decode(&serde_json::to_vec(&data).unwrap()).is_err());
 }
+
+#[test]
+fn variant_must_be_unique_and_match_the_complete_copy() {
+    let boots = "Item Class: Boots\nRarity: Normal\nStudded Boots\n--------\nEvasion Rating: 102\nItem Level: 80";
+    for (rating, expected) in [
+        ("102", Action::Vendor),
+        ("186", Action::Vendor),
+        ("150", Action::Invalid),
+    ] {
+        assert_eq!(classify(&boots.replace("102", rating))[0].action, expected);
+    }
+    assert_eq!(
+        classify(&boots.replace("102", "186").replace("80", "40"))[0].action,
+        Action::Invalid
+    );
+    let mut data = Catalogue::bundled().clone();
+    data.bases.get_mut("Studded Boots").unwrap().pop();
+    assert_eq!(
+        classify(&format!("{boots}\nSockets: S S S"))[0].action,
+        Action::Review
+    );
+    assert_eq!(classify_with(boots, &data)[0].rule, "protected.changed");
+    let runeforged = boots
+        .replace("Studded Boots", "Runeforged Studded Boots")
+        .replace("80", "50");
+    assert_eq!(classify(&runeforged)[0].rule, "protected.special");
+    let fractured = boots.replace("Normal\nStudded Boots", "Magic\nStudded Boots of the Fox");
+    assert_eq!(classify(&format!("{fractured}\n{{ Fractured Suffix Modifier \"of the Fox\" (Tier: 6) }}\n+13(13-16) to Dexterity\n--------\nFractured Item"))[0].rule, "protected.special");
+    let blade = "Item Class: One Hand Swords\nRarity: Normal\nGolden Blade\n--------\nPhysical Damage: 6-9\nCritical Hit Chance: 5.00%\nItem Level: 80";
+    assert_eq!(classify(blade)[0].action, Action::Invalid);
+    assert_eq!(
+        classify(&format!("{blade}\nAttacks per Second: 1.55"))[0].action,
+        Action::Vendor
+    );
+    let mail = "Item Class: Body Armours\nRarity: Normal\nTournament Mail\n--------\nArmour: 273\nEvasion Rating: 248\nItem Level: 70";
+    assert_eq!(classify(mail)[0].action, Action::Invalid);
+    for element in ["Fire", "Cold", "Lightning"] {
+        let text = format!("{mail}\n{{ Implicit Modifier }}\n+22(20-25)% to {element} Resistance");
+        assert_eq!(classify(&text)[0].action, Action::Vendor);
+    }
+    let sceptre = "Item Class: Sceptres\nRarity: Normal\nShrine Sceptre\n--------\nSpirit: 100\nItem Level: 60\nGrants Skill: Level 13 Purity of Ice";
+    assert_eq!(classify(sceptre)[0].action, Action::Vendor);
+    assert_eq!(
+        classify(&sceptre.replace("Ice", "Water"))[0].action,
+        Action::Invalid
+    );
+}

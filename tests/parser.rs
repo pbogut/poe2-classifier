@@ -299,6 +299,27 @@ Bejewelled
 }
 
 #[test]
+fn fractured_affixes_mark_special_gear_without_hiding_missing_headers() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    for kind in ["Prefix", "Suffix"] {
+        let fractured = bow.replace(
+            &format!("{{ {kind} Modifier"),
+            &format!("{{ Fractured {kind} Modifier"),
+        );
+        let copy = format!("{fractured}\n--------\nFractured Item");
+        let result = &classify(&copy)[0];
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.special");
+        assert_eq!(result.stats.prefixes, 1);
+        assert_eq!(result.stats.suffixes, 1);
+    }
+    assert_eq!(
+        classify(&format!("{bow}\n--------\nFractured Item"))[0].action,
+        Action::Invalid
+    );
+}
+
+#[test]
 fn resistance_charms_are_distinct_from_immunity_charms() {
     let ruby = r#"Item Class: Charms
 Rarity: Magic
@@ -325,8 +346,29 @@ Used automatically when condition is met. Can only hold charges while in belt. R
     let topaz = ruby.replace("Ruby", "Topaz").replace("Fire", "Lightning");
     for text in [ruby, &topaz] {
         let result = &classify(text)[0];
-        assert_eq!(result.action, Action::Review);
-        assert_eq!(result.rule, "protected.charm");
+        assert_eq!(result.action, Action::Vendor);
+        assert_eq!(result.rule, "charm.weak");
+    }
+    let guard = ruby
+        .replace("Bright", "Vibrant")
+        .replace("Tier: 4", "Tier: 3")
+        .replace("179(148-200)", "205(205-260)");
+    assert_eq!(classify(&guard)[0].rule, "charm.performance");
+    let extra = topaz
+        .replace("of the Practitioner", "of the Abundant")
+        .replace("Tier: 5", "Tier: 2")
+        .replace("16 (augmented) of 40", "20 of 64 (augmented)")
+        .replace(
+            "20(20-18)% reduced Charges per use",
+            "61(55-62)% increased maximum Charges",
+        );
+    assert_eq!(classify(&extra)[0].rule, "charm.performance");
+    for bad in [
+        extra.replace("64 (augmented)", "63 (augmented)"),
+        guard.replace("+25%", "+24%"),
+        guard.replace("Fire Resistance", "Cold Resistance"),
+    ] {
+        assert_eq!(classify(&bad)[0].action, Action::Invalid);
     }
     for invalid in [
         "25% to Fire",
@@ -346,7 +388,7 @@ Used automatically when condition is met. Can only hold charges while in belt. R
     let mixed = format!("{immunity}\n\n+25% to Fire Resistance");
     assert_eq!(classify(&mixed)[0].rule, "protected.incomplete");
     let swapped = immunity.replace("Grants Immunity to Bleeding", "+25% to Fire Resistance");
-    assert_eq!(classify(&swapped)[0].action, Action::Review);
+    assert_eq!(classify(&swapped)[0].action, Action::Invalid);
 }
 
 #[test]

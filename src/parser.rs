@@ -179,6 +179,15 @@ impl Item {
             {
                 continue;
             }
+            if text == "Fractured Item"
+                && header.is_none()
+                && self
+                    .modifiers
+                    .iter()
+                    .any(|m| m.tags.iter().any(|tag| tag == "Fractured"))
+            {
+                continue;
+            }
             let divider = separator(text);
             if divider || text.starts_with('{') {
                 if let Some(previous) = header.take() {

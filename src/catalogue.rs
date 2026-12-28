@@ -259,6 +259,10 @@ impl Catalogue {
         let [base] = self.bases.get(item.base.as_ref()?)?.as_slice() else {
             return None;
         };
+        Self::matches_class(base, item).then_some(base)
+    }
+
+    pub(crate) fn matches_class(base: &Base, item: &Item) -> bool {
         let class = match base.item_class.as_str() {
             "Boots" | "Gloves" => base.item_class.clone(),
             "Body Armour" => "Body Armours".to_owned(),
@@ -271,7 +275,7 @@ impl Catalogue {
             "TrapTool" => "Traps".to_owned(),
             class => format!("{class}s"),
         };
-        (item.class == class || item.class == base.item_class).then_some(base)
+        item.class == class || item.class == base.item_class
     }
 
     pub(crate) fn affix(

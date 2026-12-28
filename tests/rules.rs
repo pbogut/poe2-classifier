@@ -184,6 +184,7 @@ fn charms_require_verified_trigger_rolls_and_charge_cost() {
     }
     for (from, to) in [
         ("3.90", "4.00"),
+        ("3.90 (augmented) Seconds", "3.90 (augmented) Second"),
         ("25 (augmented)", "20 (augmented)"),
         ("of 40", "of 60"),
         ("has 0", "has 50"),

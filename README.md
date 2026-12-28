@@ -121,7 +121,7 @@ With the bundled `review_by_value = true`, verified ordinary gear defaults to `V
 The classifier checks the base, class, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. It looks for a profile match, a [protected crafting base](config/crafting-bases.txt), strong individual rolls and useful combinations. A hybrid counts once. Two desirable T1 or T2 affixes or three T3 or better qualify by default. [Slot rules](src/rules/value.rs) also check actual performance. Examples include:
 
 - 90 life with 40% combined elemental resistance, or 75% combined elemental resistance. A T1 life prefix worth at least `exceptional_life` needs only 25% combined resistance.
-- At least 14% attack speed and an added attack damage roll averaging at least 15 on gloves, quivers, rings or amulets. A T1 added attack roll can qualify on its own.
+- At least 14% attack speed and an added attack damage roll averaging at least 15 on gloves, quivers, rings or amulets. A T1 added attack roll can qualify on its own. Lower added damage also qualifies with T1 item rarity and T1 or T2 attack speed.
 - 300 raw DPS on two-handed melee weapons and crossbows, or 220 on other attack weapons. Fast, high-critical weapons can qualify earlier.
 - 15% cast speed with 30% more spell damage or 60% increased spell damage.
 
@@ -133,13 +133,17 @@ For boots, the default review rules cover:
 - At least 75% combined elemental resistance and a free prefix for missing movement speed.
 - At least 150 displayed energy shield and a free prefix for missing movement speed.
 
-All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element is invalid. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+Paired and all-elemental resistances count for each listed element. Chaos stays separate. All Attributes contributes to Strength, Dexterity and Intelligence. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element is invalid. Before disposal, simple local rolls must also agree with the displayed weapon properties.
+
+When several bases share a name, exactly one variant must match the copied properties, implicit effects and affixes. A missing or ambiguous match produces `INVALID`.
+
+Charms earn review for an extra use per refill, at least 205 Guard, or increased duration above `max_charm_duration_percent`. The classifier verifies the effect, trigger, duration, current charges, cost and capacity before checking the profile. A temporary resistance can satisfy a charm profile minimum.
 
 Attribute requirements accept full names and abbreviations, with optional `(unmet)` or `(augmented)` markers. `Strength` and `Str` count as the same attribute for duplicate checks. An unmet requirement has no effect on the recommendation. The classifier checks granted skills against the base. Explicit bonuses get a separate check: +1 projectile level on quivers, +2 skill levels on other non-attack gear, +4 on attack weapons or +2 with at least 170 raw DPS.
 
 Recognised rune effects contribute to profile and value checks. The classifier matches [supported effects](src/equipment.rs) to one or two runes for that slot and checks local damage and defences against the display. It accepts both adjacent integers for exact half points of physical damage. An unsupported rune, missing implicit or inconsistent display produces `INVALID`. A single `J` socket on a verified Bejewelled base contributes no salvage material. Rune values, sceptre Spirit and crossbow reload times use [Path of Building 2 base data](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data).
 
-The classifier keeps unidentified items, exceptional gear, passive jewels, tablets, currency and quest items separate from ordinary gear. It recommends `REVIEW` for these. An extra skill slot qualifies with 80 life or 30% combined elemental resistance.
+The classifier keeps unidentified items, fractured items, exceptional gear, passive jewels, tablets, currency and quest items separate from ordinary gear. It recommends `REVIEW` for these. An extra skill slot qualifies with 80 life or 30% combined elemental resistance.
 
 The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
 
@@ -147,7 +151,7 @@ The parser accepts levels 1 through 100. The base and modifiers must be availabl
 
 ### Legacy rules
 
-Older custom files that omit `review_by_value` under `[disposal]` keep the previous policy, including `REVIEW` for invalid input. Set it to `true` to switch. The following limits apply only to the legacy policy. The classifier ignores `min_item_level` and `max_item_level` in both policies.
+Older custom files that omit `review_by_value` under `[disposal]` keep the previous policy, including `REVIEW` for invalid input. Set it to `true` to switch. Both modes use the same TOML schema, so leave the required numeric fields in place. The following limits apply only to the legacy policy. The classifier ignores `min_item_level` and `max_item_level` in both policies.
 
 - `salvage_normal` and `prefer_salvage` together allow `SALVAGE` for plain normal armour, Foci and weapons with quality or ordinary sockets. The classifier checks the base properties or built-in caster skill. Implicits, explicit modifiers, jewel sockets, runes and protected crafting bases keep the item in review. Normal items never get `DISENCHANT` or `VENDOR`.
 - The other checks apply only to unmatched items with both `allow_utility_rolls` and `allow_moderate_secondary` enabled. All general and profile protections still apply.

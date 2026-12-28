@@ -25,11 +25,13 @@ review_by_value = true
 magic = "VENDOR"
 rare = "DISENCHANT"
 prefer_salvage = true
+# A lower limit keeps more duration charms. Omit to keep all verified charms.
+max_charm_duration_percent = 35
+
+# The remaining disposal settings apply only when review_by_value is off.
 allow_moderate_secondary = true
 # Treat verified requirements, light radius and physical leech as utility.
 allow_utility_rolls = true
-# A lower limit keeps more duration charms. Omit to keep all charms.
-max_charm_duration_percent = 35
 # Upper bounds for weak rolls. Rare gear can have one moderate secondary roll.
 max_attack_dps = 100
 max_life = 39

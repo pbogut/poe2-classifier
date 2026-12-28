@@ -99,9 +99,12 @@ impl Totals {
             .join(", ")
     }
 
-    fn from_item(item: &Item, by_value: bool) -> Self {
+    fn from_item(item: &Item, gear: &Equipment, by_value: bool) -> Self {
         use Metric::*;
         let mut totals = Self::default();
+        if let Some((key, value)) = gear.charm.as_ref().and_then(|c| c.resistance) {
+            totals.0.insert(key, f64::from(value));
+        }
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
             let Some(roll) = stat.rolls.first() else {
                 continue;
@@ -113,6 +116,18 @@ impl Totals {
                 "#% to Cold Resistance" => ColdResistance,
                 "#% to Lightning Resistance" => LightningResistance,
                 "#% to Chaos Resistance" => ChaosResistance,
+                "#% to Fire and Cold Resistances" if by_value => {
+                    *totals.0.entry(FireResistance).or_default() += roll.value;
+                    ColdResistance
+                }
+                "#% to Fire and Lightning Resistances" if by_value => {
+                    *totals.0.entry(FireResistance).or_default() += roll.value;
+                    LightningResistance
+                }
+                "#% to Cold and Lightning Resistances" if by_value => {
+                    *totals.0.entry(ColdResistance).or_default() += roll.value;
+                    LightningResistance
+                }
                 "#% to all Elemental Resistances" => {
                     for key in [FireResistance, ColdResistance, LightningResistance] {
                         *totals.0.entry(key).or_default() += roll.value;
@@ -865,7 +880,7 @@ fn disposal(
 }
 
 pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Profile) -> Decision {
-    let totals = Totals::from_item(item, rules.disposal.review_by_value);
+    let totals = Totals::from_item(item, gear, rules.disposal.review_by_value);
     let mut review = if gear.slot == Slot::Boots {
         boots(item, &totals, gear, &rules.boots)
     } else {

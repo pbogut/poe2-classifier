@@ -55,6 +55,7 @@ impl Stat {
             | "Leech #% of Physical Attack Damage as Life"
             | "Leech #% of Physical Attack Damage as Mana"
             | "Regenerate #% of maximum Life per second"
+            | "Gains # Charges per Second"
             | "Flasks gain # charges per Second" => 100.,
             "# Life Regeneration per second"
             | "stay within # metres for # seconds"
@@ -110,23 +111,30 @@ impl Stat {
 impl Modifier {
     pub(crate) fn header(line: &str) -> Option<Self> {
         static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"^\{\s*(Prefix|Suffix|Implicit|Rune) Modifier(?: "([^"]+)")?(?: \(Tier: ([1-9][0-9]?)\))?(?: [—–-] ([\w ,]+))?\s*\}$"#).unwrap()
+            Regex::new(r#"^\{\s*(Fractured )?(Prefix|Suffix|Implicit|Rune) Modifier(?: "([^"]+)")?(?: \(Tier: ([1-9][0-9]?)\))?(?: [—–-] ([\w ,]+))?\s*\}$"#).unwrap()
         });
         let fields = HEADER.captures(line)?;
-        let kind = match &fields[1] {
+        let kind = match &fields[2] {
             "Prefix" => Kind::Prefix,
             "Suffix" => Kind::Suffix,
             "Implicit" => Kind::Implicit,
             "Rune" => Kind::Rune,
             _ => return None,
         };
+        let mut tags = fields.get(5).map_or_else(Vec::new, |v| {
+            v.as_str().split(',').map(|s| s.trim().to_owned()).collect()
+        });
+        if fields.get(1).is_some() {
+            if !matches!(kind, Kind::Prefix | Kind::Suffix) {
+                return None;
+            }
+            tags.push("Fractured".into());
+        }
         Some(Self {
             kind,
-            name: fields.get(2).map_or("", |v| v.as_str()).to_owned(),
-            tier: fields.get(3).and_then(|v| v.as_str().parse().ok()),
-            tags: fields.get(4).map_or_else(Vec::new, |v| {
-                v.as_str().split(',').map(|s| s.trim().to_owned()).collect()
-            }),
+            name: fields.get(3).map_or("", |v| v.as_str()).to_owned(),
+            tier: fields.get(4).and_then(|v| v.as_str().parse().ok()),
+            tags,
             stats: vec![],
         })
     }

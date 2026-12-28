@@ -1,6 +1,6 @@
 //! Ordinary, verified gear needs a positive reason to keep it.
 use super::{Decision, Disposal, Equipment, Metric, Slot, Totals, disposal};
-use crate::{Catalogue, Item, Kind, Stat};
+use crate::{Item, Kind, Stat};
 
 fn added_attack(stat: &Stat) -> bool {
     stat.template.starts_with("Adds # to # ") && stat.template.ends_with(" to Attacks")
@@ -26,7 +26,7 @@ pub(super) fn desirable(slot: Slot, stat: &Stat) -> bool {
                 | "#% more Spell Damage"
                 | "#% increased Cast Speed"
                 | "#% increased Critical Hit Chance for Spells"
-                | "#% to Critical Damage Bonus for Spells"
+                | "#% increased Critical Spell Damage Bonus"
         )
     {
         return true;
@@ -77,8 +77,7 @@ fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
     }
     if slot.attack_weapon() {
         let dps = item.dps()?;
-        let base = Catalogue::bundled().base(item)?;
-        let threshold = if base.item_class.starts_with("Two Hand ")
+        let threshold = if item.class.starts_with("Two Hand ")
             || matches!(slot, Slot::Quarterstaff | Slot::Talisman | Slot::Crossbow)
         {
             300.
@@ -174,6 +173,27 @@ fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
         slot,
         Slot::Quiver | Slot::Gloves | Slot::Ring | Slot::Amulet
     ) {
+        let strong = |template: &str, max_tier| {
+            item.modifiers.iter().any(|m| {
+                m.tier.is_some_and(|tier| tier <= max_tier)
+                    && m.stats.iter().any(|s| s.template == template)
+            })
+        };
+        let rarity = "#% increased Rarity of Items found";
+        if strong(rarity, 1)
+            && strong("#% increased Attack Speed", 2)
+            && let Some(hit) = stats.clone().find(|s| added_attack(s))
+        {
+            return Some(Decision::review(
+                "attack.combination",
+                format!(
+                    "{}% item rarity, {}, {}",
+                    amount(rarity),
+                    t.describe([AttackSpeed]),
+                    hit.describe()
+                ),
+            ));
+        }
         for m in &item.modifiers {
             if matches!(m.kind, Kind::Prefix | Kind::Suffix)
                 && let Some(tier) = m.tier
@@ -201,18 +221,21 @@ pub(super) fn decide(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) ->
     if let Some(review) = combination(item, gear, t) {
         return review;
     }
-    let slot = gear.slot;
-    if slot == Slot::Charm {
+    if let Some(charm) = &gear.charm {
         let Some(limit) = r.max_charm_duration_percent else {
             return Decision::review("protected.charm", "Rules protect all charms");
         };
-        return match item.charm.weak(item, limit) {
-            Some(reason) => disposal(item, gear, r, "charm.weak", reason),
-            None => Decision::review(
-                "protected.charm",
-                "Check charm effect, duration and charges",
-            ),
-        };
+        let reason = format!(
+            "{:.1}s, {}% increased duration, {} uses per refill (base {}), {} Guard",
+            charm.seconds, charm.duration_percent, charm.uses, charm.base_uses, charm.guard
+        );
+        if charm.uses > charm.base_uses
+            || charm.guard >= 205
+            || charm.duration_percent > u32::from(limit)
+        {
+            return Decision::review("charm.performance", reason);
+        }
+        return disposal(item, gear, r, "charm.weak", reason);
     }
     if gear.defence_percent.is_some_and(|percent| percent >= 250)
         && item

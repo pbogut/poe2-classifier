@@ -88,6 +88,7 @@ impl Slot {
 
 pub struct Equipment {
     pub slot: Slot,
+    pub charm: Option<crate::charm::Verified>,
     pub defence_percent: Option<u64>,
     pub open_prefixes: usize,
     pub open_suffixes: usize,
@@ -126,10 +127,13 @@ pub struct DefenceBonuses {
 // Verify every displayed defence and keep the largest bonus of each kind
 // across ratings. Hybrid modifiers affect both ratings.
 pub fn defence_bonuses(item: &Item) -> Option<DefenceBonuses> {
+    defences_on_base(item, Catalogue::bundled().base(item)?)
+}
+
+fn defences_on_base(item: &Item, base: &Base) -> Option<DefenceBonuses> {
     if item.defences.is_empty() {
         return None;
     }
-    let base = Catalogue::bundled().base(item)?;
     let p = &base.properties;
     let mut bonuses = DefenceBonuses::default();
     let quality = 100 + u64::from(item.quality.unwrap_or(0));
@@ -272,13 +276,12 @@ fn consistent_reload(item: &Item, base: &Base, speed: f64, by_value: bool) -> bo
 }
 
 pub fn consistent_attack(item: &Item) -> bool {
-    verify_attack(item, false)
+    Catalogue::bundled()
+        .base(item)
+        .is_some_and(|base| verify_attack(item, base, false))
 }
 
-fn verify_attack(item: &Item, by_value: bool) -> bool {
-    let Some(base) = Catalogue::bundled().base(item) else {
-        return false;
-    };
+fn verify_attack(item: &Item, base: &Base, by_value: bool) -> bool {
     let p = &base.properties;
     let (Some(mut damage), Some(crit), Some(ms)) =
         (base_damage(base), p.critical_strike_chance, p.attack_time)
@@ -436,13 +439,55 @@ pub fn inspect<'a>(
     let level = item
         .level
         .ok_or(("protected.incomplete", "Missing item level"))?;
-    let base = data
-        .base(item)
-        .ok_or(("protected.base", "Unknown or ambiguous base"))?;
+    let unknown = ("protected.base", "Unknown or ambiguous base");
+    let name = item.base.as_ref().ok_or(unknown)?;
+    let rows = data.bases.get(name).ok_or(unknown)?;
     let bundled = Catalogue::bundled();
-    if Some(base) != bundled.base(item) {
+    if Some(rows) != bundled.bases.get(name) {
         return Err(CHANGED);
     }
+    if let [base] = rows.as_slice() {
+        return if Catalogue::matches_class(base, item) {
+            inspect_base(item, base, data, level, rules)
+        } else {
+            Err(unknown)
+        };
+    }
+    if !rules.review_by_value {
+        return Err(unknown);
+    }
+    // Same-name variants may differ in their implicit, granted skill or
+    // defence ratings. Never pick one by order or assume the lowest base.
+    let mut verified = None;
+    let mut special = None;
+    let mut invalid = false;
+    for base in rows
+        .iter()
+        .filter(|base| base.drop_level <= u16::from(level) && Catalogue::matches_class(base, item))
+    {
+        match inspect_base(item, base, data, level, rules) {
+            Ok(_) if verified.is_some() => return Err(unknown),
+            Ok(gear) => verified = Some(gear),
+            Err(reason @ ("protected.special", _)) => special = Some(reason),
+            Err(_) => invalid = true,
+        }
+    }
+    verified.ok_or(if invalid {
+        unknown
+    } else {
+        special.unwrap_or(unknown)
+    })
+}
+
+fn inspect_base<'a>(
+    item: &'a Item,
+    base: &Base,
+    data: &Catalogue,
+    level: u8,
+    rules: &Disposal,
+) -> Result<Equipment, Protection<'a>> {
+    let bundled = Catalogue::bundled();
+    let normal = item.rarity == "Normal";
     if item.critical_chance == Some(0.)
         && (!rules.review_by_value || base.properties.critical_strike_chance != Some(0))
     {
@@ -484,8 +529,18 @@ pub fn inspect<'a>(
             "Item level is below the base's minimum drop level",
         ));
     }
+    if item
+        .modifiers
+        .iter()
+        .any(|m| m.tags.iter().any(|tag| crate::parser::special_state(tag)))
+    {
+        return Err(("protected.special", "Special modifier"));
+    }
     if item.base.as_deref().is_some_and(|s| {
-        s.starts_with("Runeforged ") || s.starts_with("Runemastered ") || s.starts_with("[DNT")
+        s.starts_with("Runeforged ")
+            || s.starts_with("Runemastered ")
+            || s.starts_with("[DNT")
+            || rules.review_by_value && s.starts_with("Random ")
     }) || base.tags.iter().any(|tag| {
         matches!(
             tag.as_str(),
@@ -674,13 +729,12 @@ pub fn inspect<'a>(
         item.sockets.unwrap_or_default()
     };
     for block in &item.modifiers {
-        if block.tier.is_some_and(|tier| tier > 20)
-            || block
-                .tags
-                .iter()
-                .any(|tag| crate::parser::special_state(tag))
-        {
-            return Err(("protected.special", "Special modifier or unsupported tier"));
+        if block.tier.is_some_and(|tier| tier > 20) {
+            return Err(if rules.review_by_value {
+                ("protected.tier", "Unsupported modifier tier")
+            } else {
+                ("protected.special", "Special modifier or unsupported tier")
+            });
         }
         if !rules.review_by_value
             && block
@@ -782,7 +836,7 @@ pub fn inspect<'a>(
         || rules.review_by_value && (slot.armour() || slot == Slot::Focus)
     {
         Some(
-            defence_bonuses(item)
+            defences_on_base(item, base)
                 .ok_or((
                     "protected.properties",
                     "Missing or inconsistent displayed defences",
@@ -792,13 +846,22 @@ pub fn inspect<'a>(
     } else {
         None
     };
-    if rules.review_by_value && slot.attack_weapon() && !verify_attack(item, true) {
+    if rules.review_by_value && slot.attack_weapon() && !verify_attack(item, base, true) {
         return Err((
             "protected.damage",
             "Cannot verify displayed weapon properties",
         ));
     }
     if rules.review_by_value && slot == Slot::Caster {
+        // The snapshot links Firebolt to a cold-only base as well as a fire base.
+        if base.skill.as_deref() == Some("Firebolt")
+            && base.tags.iter().any(|tag| tag == "cold_implicit_skill")
+        {
+            return Err((
+                "protected.skills",
+                "Granted skill conflicts with the base's skill tags",
+            ));
+        }
         let skill = item
             .granted_skill
             .as_deref()
@@ -825,8 +888,17 @@ pub fn inspect<'a>(
             }
         }
     }
+    let charm = if rules.review_by_value && slot == Slot::Charm {
+        Some(item.charm.verify(item, true).ok_or((
+            "protected.charm",
+            "Cannot verify charm effect, duration or charges",
+        ))?)
+    } else {
+        None
+    };
     Ok(Equipment {
         slot,
+        charm,
         defence_percent,
         open_prefixes: limit - prefixes,
         open_suffixes: limit - suffixes,

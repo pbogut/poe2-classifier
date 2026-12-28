@@ -59,6 +59,52 @@ fn special_implicit_and_explicit_charm_protection() {
 }
 
 #[test]
+fn charm_properties_are_verified_before_profile_and_duration_checks() {
+    let ruby = "Item Class: Charms\nRarity: Normal\nRuby Charm\n--------\nLasts 4 Seconds\nConsumes 20 of 40 Charges on use\nCurrently has 0 Charges\n+25% to Fire Resistance\nItem Level: 80\n{ Implicit Modifier }\nUsed when you take Fire damage from a Hit";
+    let resist = Profile::parse(
+        "[[review]]\nslot='charm'\nminimum={fire_resistance=25, elemental_resistance=25}",
+    )
+    .unwrap();
+    assert_eq!(
+        classify_using(ruby, Catalogue::bundled(), &Rules::default(), &resist)[0].rule,
+        "profile.match"
+    );
+    assert_eq!(classify(ruby)[0].action, Action::Vendor);
+    let charm = r#"Item Class: Charms
+Rarity: Magic
+Clinician's Silver Charm
+--------
+Lasts 4 (augmented) Seconds
+Consumes 20 of 40 Charges on use
+Currently has 0 Charges
+Your speed is unaffected by Slows
+Item Level: 80
+{ Implicit Modifier }
+Used when you are affected by a Slow
+{ Prefix Modifier "Clinician's" (Tier: 2) }
+34(31-35)% increased Duration"#;
+    assert_eq!(classify(charm)[0].action, Action::Vendor);
+    let better = charm
+        .replace("Clinician's", "Experimenter's")
+        .replace("Tier: 2", "Tier: 1")
+        .replace("34(31-35)", "40(36-40)")
+        .replace("Lasts 4 ", "Lasts 4.2 ");
+    assert_eq!(classify(&better)[0].rule, "charm.performance");
+    let profile =
+        Profile::parse("[[review]]\nslot='charm'\nminimum={charm_duration_percent=31}").unwrap();
+    let check =
+        |text: &str| classify_using(text, Catalogue::bundled(), &Rules::default(), &profile);
+    assert_eq!(check(charm)[0].rule, "profile.match");
+    for bad in [
+        charm.replace("Lasts 4 ", "Lasts 4.1 "),
+        charm.replace("has 0", "has 41"),
+        charm.replace("a Slow", "a Freeze"),
+    ] {
+        assert_eq!(check(&bad)[0].action, Action::Invalid);
+    }
+}
+
+#[test]
 fn exceptional_life_and_resistance_can_make_a_full_magic_item_worth_reviewing() {
     let amulet = r#"Item Class: Amulets
 Rarity: Magic
@@ -232,6 +278,18 @@ fn all_attributes_contributes_to_individual_profile_minimums() {
 }
 
 #[test]
+fn paired_resistances_count_once_for_each_element() {
+    let ring = "Item Class: Rings\nRarity: Normal\nTwo-Stone Ring\n--------\nItem Level: 80\n{ Implicit Modifier }\n+15(12-16)% to Cold and Lightning Resistances";
+    for (threshold, expected) in [(30, Action::Review), (31, Action::Vendor)] {
+        let profile = Profile::parse(&format!("[[review]]\nslot='ring'\nminimum={{cold_resistance=15,lightning_resistance=15,elemental_resistance={threshold}}}")).unwrap();
+        assert_eq!(
+            classify_using(ring, Catalogue::bundled(), &Rules::default(), &profile)[0].action,
+            expected
+        );
+    }
+}
+
+#[test]
 fn skill_levels_must_be_verified_and_the_granted_skill_alone_has_no_cutoff() {
     let quiver = r#"Item Class: Quivers
 Rarity: Magic
@@ -366,6 +424,53 @@ fn three_to_six_affixes_do_not_earn_review() {
 }
 
 #[test]
+fn top_rarity_supports_speed_with_added_damage_even_without_a_profile() {
+    let gloves = r#"Item Class: Gloves
+Rarity: Rare
+Test Hands
+Hardened Bracers
+--------
+Evasion Rating: 124
+Item Level: 54
+{ Prefix Modifier "Honed" (Tier: 6) }
+Adds 6(4-6) to 9(8-11) Physical Damage to Attacks
+{ Suffix Modifier "of Archaeology" (Tier: 1) }
+18(15-18)% increased Rarity of Items found
+{ Suffix Modifier "of Mastery" (Tier: 2) }
+13(11-13)% increased Attack Speed"#;
+    assert_eq!(classify(gloves)[0].rule, "attack.combination");
+    let modest = gloves
+        .replace("of Archaeology", "of Plunder")
+        .replace("Tier: 1", "Tier: 3")
+        .replace("18(15-18)", "9(6-10)");
+    assert_eq!(classify(&modest)[0].action, Action::Disenchant);
+}
+
+#[test]
+fn complementary_spell_critical_rolls_require_a_consistent_granted_skill() {
+    let wand = r#"Item Class: Wands
+Rarity: Rare
+Test Chant
+Searing Wand
+--------
+Item Level: 80
+Grants Skill: Level 16 Burning Effigy
+{ Prefix Modifier "Beryl" (Tier: 11) }
++12(10-14) to maximum Mana
+{ Suffix Modifier "of Unmaking" (Tier: 1) }
+73(60-73)% increased Critical Hit Chance for Spells
+{ Suffix Modifier "of Destruction" (Tier: 1) }
+39(35-39)% increased Critical Spell Damage Bonus"#;
+    assert_eq!(classify(wand)[0].rule, "general.combination");
+    let staff = "Item Class: Staves\nRarity: Normal\nIcicle Staff\n--------\nItem Level: 80\nGrants Skill: Level 16 Firebolt";
+    assert_eq!(classify(staff)[0].action, Action::Invalid);
+    assert_eq!(
+        classify(&staff.replace("Icicle", "Ashen"))[0].action,
+        Action::Vendor
+    );
+}
+
+#[test]
 fn utility_alone_never_earns_review_regardless_of_level() {
     let boots = r#"Item Class: Boots
 Rarity: Magic
@@ -382,6 +487,10 @@ Item Level: 71
     }
     assert_eq!(
         classify(&boots.replace("53(", "53.5("))[0].action,
+        Action::Invalid
+    );
+    assert_eq!(
+        classify(&boots.replace("Tier: 2", "Tier: 21"))[0].action,
         Action::Invalid
     );
     assert_eq!(

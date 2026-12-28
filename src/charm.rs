@@ -1,4 +1,4 @@
-use crate::{Catalogue, Item, Kind};
+use crate::{Catalogue, Item, Kind, config::Metric};
 
 // Keep even malformed or repeated properties after a blank line for validation.
 pub(crate) fn property_line(line: &str) -> bool {
@@ -7,6 +7,7 @@ pub(crate) fn property_line(line: &str) -> bool {
         "Consumes ",
         "Currently has ",
         "Grants Immunity to ",
+        "Your speed is unaffected by Slows",
         "Used when ",
     ]
     .iter()
@@ -21,17 +22,31 @@ pub(crate) struct Display {
     effect: Option<String>,
 }
 
-fn resistance(line: &str) -> bool {
-    let Some((amount, element)) = line
-        .strip_prefix('+')
-        .and_then(|s| s.strip_suffix(" Resistance"))
-        .and_then(|s| s.split_once("% to "))
-    else {
-        return false;
+pub(crate) struct Verified {
+    pub resistance: Option<(Metric, u8)>,
+    pub duration_percent: u32,
+    pub guard: u32,
+    pub uses: u32,
+    pub base_uses: u32,
+    pub seconds: f64,
+    suffix: Option<u8>,
+}
+
+fn resistance(line: &str) -> Option<(Metric, u8)> {
+    let (amount, element) = line
+        .strip_prefix('+')?
+        .strip_suffix(" Resistance")?
+        .split_once("% to ")?;
+    let metric = match element {
+        "Fire" => Metric::FireResistance,
+        "Cold" => Metric::ColdResistance,
+        "Lightning" => Metric::LightningResistance,
+        "Chaos" => Metric::ChaosResistance,
+        _ => return None,
     };
-    matches!(element, "Fire" | "Cold" | "Lightning" | "Chaos")
-        && amount.bytes().all(|c| c.is_ascii_digit())
-        && matches!(amount.parse::<u8>(), Ok(1..=100))
+    let value = amount.parse::<u8>().ok()?;
+    (amount.bytes().all(|c| c.is_ascii_digit()) && (1..=100).contains(&value))
+        .then_some((metric, value))
 }
 
 impl Display {
@@ -40,7 +55,10 @@ impl Display {
             s.strip_suffix(" (augmented)").unwrap_or(s)
         }
         if let Some(s) = line.strip_prefix("Lasts ") {
-            let seconds = amount(s.strip_suffix(" Seconds")?).parse::<f64>().ok()?;
+            let seconds = match s {
+                "1 Second" => 1.,
+                _ => amount(s.strip_suffix(" Seconds")?).parse::<f64>().ok()?,
+            };
             if !seconds.is_finite() || seconds <= 0. || self.seconds.replace(seconds).is_some() {
                 return None;
             }
@@ -55,7 +73,13 @@ impl Display {
             if self.current.replace(n).is_some() {
                 return None;
             }
-        } else if line.starts_with("Grants Immunity to ") || resistance(line) {
+        } else if line.starts_with("Grants Immunity to ")
+            || resistance(line).is_some()
+            || matches!(
+                line,
+                "Your speed is unaffected by Slows" | "15% increased Rarity of Items found"
+            )
+        {
             if self.effect.replace(line.to_owned()).is_some() {
                 return None;
             }
@@ -68,22 +92,26 @@ impl Display {
     }
 
     // Called after catalogue checks for the base, trigger, affixes, tiers and rolls.
-    pub fn weak(&self, item: &Item, max_duration_percent: u16) -> Option<String> {
+    pub fn verify(&self, item: &Item, by_value: bool) -> Option<Verified> {
         let expected = match item.base.as_deref()? {
-            "Staunching Charm" => "Bleeding",
-            "Thawing Charm" => "Freeze",
-            "Antidote Charm" => "Poison",
-            "Dousing Charm" => "Ignite",
-            "Grounding Charm" => "Shock",
-            "Stone Charm" => "Stun",
+            "Staunching Charm" => "Grants Immunity to Bleeding",
+            "Thawing Charm" => "Grants Immunity to Freeze",
+            "Antidote Charm" => "Grants Immunity to Poison",
+            "Dousing Charm" => "Grants Immunity to Ignite",
+            "Grounding Charm" => "Grants Immunity to Shock",
+            "Stone Charm" => "Grants Immunity to Stun",
+            _ if !by_value => return None,
+            "Cleansing Charm" => "Grants Immunity to Curses",
+            "Silver Charm" => "Your speed is unaffected by Slows",
+            "Ruby Charm" => "+25% to Fire Resistance",
+            "Topaz Charm" => "+25% to Lightning Resistance",
+            "Sapphire Charm" => "+25% to Cold Resistance",
+            "Amethyst Charm" => "+18% to Chaos Resistance",
+            "Golden Charm" => "15% increased Rarity of Items found",
             _ => return None,
         };
-        if self
-            .effect
-            .as_deref()?
-            .strip_prefix("Grants Immunity to ")?
-            != expected
-            || item.rarity != "Magic"
+        if self.effect.as_deref()? != expected
+            || !(item.rarity == "Magic" || by_value && item.rarity == "Normal")
             || item.quality.is_some()
             || item.sockets.is_some()
         {
@@ -98,6 +126,7 @@ impl Display {
         let mut cost_percent = 100;
         let mut capacity_percent = 100;
         let mut suffix = None;
+        let mut guard = 0;
         for block in &item.modifiers {
             if block.kind == Kind::Implicit {
                 continue;
@@ -106,14 +135,19 @@ impl Display {
                 return None;
             };
             let value = stat.rolls.first()?.value;
-            if value.fract() != 0. {
+            if value.fract() != 0. && !(by_value && stat.template == "Gains # Charges per Second") {
                 return None;
             }
             let roll = value as u32;
             let tier = block.tier?;
             match stat.template.as_str() {
-                "#% increased Duration" if tier >= 2 => duration += roll,
-                "Recover # Life when Used" | "Recover # Mana when Used" if tier >= 5 => (),
+                "#% increased Duration" if by_value || tier >= 2 => duration += roll,
+                "Recover # Life when Used" | "Recover # Mana when Used"
+                    if by_value || tier >= 5 => {}
+                "Also grants # Guard" if by_value => guard = roll,
+                "Gains # Charges per Second"
+                | "#% Chance to gain a charge when you kill an enemy"
+                    if by_value => {}
                 "#% reduced Charges per use" => cost_percent = 100u32.checked_sub(roll)?,
                 "#% increased maximum Charges" => capacity_percent += roll,
                 "#% increased Charges gained" => (),
@@ -128,17 +162,36 @@ impl Display {
         if self.seconds? != seconds
             || base.charges_per_use? * cost_percent / 100 != cost
             || base.charges_max? * capacity_percent / 100 != capacity
-            || capacity / cost > base.charges_max? / base.charges_per_use?
         {
             return None;
         }
+        Some(Verified {
+            resistance: resistance(expected),
+            duration_percent: duration - 100,
+            guard,
+            seconds,
+            uses: capacity / cost,
+            base_uses: base.charges_max? / base.charges_per_use?,
+            suffix,
+        })
+    }
+
+    pub fn weak(&self, item: &Item, max_duration_percent: u16) -> Option<String> {
+        let check = self.verify(item, false)?;
         // A good duration roll is worth keeping with an open or useful suffix.
-        if duration > 100 + u32::from(max_duration_percent)
-            || suffix.is_some_and(|tier| tier <= 3)
-            || duration > 125 && (suffix? < 5 || capacity / cost != 1)
+        if check.uses > check.base_uses
+            || check.duration_percent > u32::from(max_duration_percent)
+            || check.suffix.is_some_and(|tier| tier <= 3)
+            || check.duration_percent > 25 && (check.suffix? < 5 || check.uses != 1)
         {
             return None;
         }
+        let (cost, capacity) = self.cost_and_capacity?;
+        let expected = self
+            .effect
+            .as_deref()?
+            .strip_prefix("Grants Immunity to ")?;
+        let seconds = check.seconds;
         Some(format!(
             "{seconds:.1}s {expected} immunity, {cost} of {capacity} charges per use, no extra use"
         ))
