@@ -42,7 +42,7 @@ REVIEW · Temple Tablet · Protected tablet [protected.tablet]
 
 Branch on `action` and `rule`. Reason wording can change. `base`, DPS and available affix counts can be `null`. Counts describe the blocks parsed, even if a later check fails. Malformed items with a header get `REVIEW`. Command errors such as an unreadable profile return a nonzero exit code. Diagnostics go to stderr. A caller should keep the original input on error, missing results or `REVIEW`.
 
-For `protected.incomplete`, the reason identifies the first parsing problem. If a line caused it, the reason quotes that line and gives its number in the full input, counting from 1. Missing fields are named directly.
+For `protected.incomplete`, the reason identifies the first parsing problem. If a line caused it, the reason quotes that line and gives its number in the full input, counting from 1. Missing fields are named directly. If a stat is missing its modifier header, recopy the item with advanced modifier descriptions so the classifier can check affix names and tiers.
 
 ## Decision history
 
@@ -126,7 +126,7 @@ For boots, the default review rules cover:
 
 All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element triggers review. Before disposal, simple local rolls must also agree with the displayed weapon properties.
 
-The parser accepts `(unmet)` and `(augmented)` on attribute requirements and `Grants Skill:` with or without a level. An unmet requirement says something about the character who copied the item and has no effect on its recommendation. Unexpected skills and explicit skill level bonuses stay in review.
+Attribute requirements accept full names and abbreviations, with optional `(unmet)` or `(augmented)` markers. `Strength` and `Str` count as the same attribute for duplicate checks. An unmet requirement has no effect on the recommendation. The parser accepts `Grants Skill:` with or without a level. Unexpected skills and explicit skill level bonuses stay in review.
 
 Tower Shields, Crest Shields, Targes and Bucklers stay in `REVIEW`. The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
 
@@ -155,7 +155,9 @@ For example, [Gloom Urge](tests/fixtures/armour.txt) has 124 life, 32% total ele
 
 A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
-Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, sceptres, unsupported bases, unknown modifiers, special crafting states and rune blocks. The parser recognises empty sockets written as `S`. Unrecognised formats can increase review volume.
+Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, unsupported bases, unknown modifiers and special crafting states. Quivers with the bow requirement, sceptres with `Spirit`, Foci and resistance charms also stay in review.
+
+The parser distinguishes ordinary `S` sockets from jewel sockets marked `J`. Jewel sockets, unidentified items and socketed runes always get `REVIEW`. Neither standalone `(rune)` lines nor `{ Rune Modifier }` blocks count as prefixes or suffixes.
 
 Use complete copies and check recommendations before irreversible actions. A rare item cut off after four complete affixes can look exactly like a real four-affix rare. For example, removing Kraken Edge's last suffix leaves a valid description with four weak affixes.
 

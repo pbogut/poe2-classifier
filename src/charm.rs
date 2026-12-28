@@ -18,7 +18,20 @@ pub(crate) struct Display {
     seconds: Option<f64>,
     cost_and_capacity: Option<(u32, u32)>,
     current: Option<u32>,
-    immunity: Option<String>,
+    effect: Option<String>,
+}
+
+fn resistance(line: &str) -> bool {
+    let Some((amount, element)) = line
+        .strip_prefix('+')
+        .and_then(|s| s.strip_suffix(" Resistance"))
+        .and_then(|s| s.split_once("% to "))
+    else {
+        return false;
+    };
+    matches!(element, "Fire" | "Cold" | "Lightning" | "Chaos")
+        && amount.bytes().all(|c| c.is_ascii_digit())
+        && matches!(amount.parse::<u8>(), Ok(1..=100))
 }
 
 impl Display {
@@ -42,8 +55,8 @@ impl Display {
             if self.current.replace(n).is_some() {
                 return None;
             }
-        } else if let Some(effect) = line.strip_prefix("Grants Immunity to ") {
-            if self.immunity.replace(effect.to_owned()).is_some() {
+        } else if line.starts_with("Grants Immunity to ") || resistance(line) {
+            if self.effect.replace(line.to_owned()).is_some() {
                 return None;
             }
         } else if line
@@ -65,7 +78,11 @@ impl Display {
             "Stone Charm" => "Stun",
             _ => return None,
         };
-        if self.immunity.as_deref()? != expected
+        if self
+            .effect
+            .as_deref()?
+            .strip_prefix("Grants Immunity to ")?
+            != expected
             || item.rarity != "Magic"
             || item.quality.is_some()
             || item.sockets.is_some()

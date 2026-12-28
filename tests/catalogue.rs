@@ -17,6 +17,31 @@ fn reference_items_are_known() {
 }
 
 #[test]
+fn foci_resolve_to_known_but_unsupported_bases() {
+    let input = r#"Item Class: Foci
+Rarity: Magic
+Celestial Oracular Focus
+--------
+Quality: +5% (augmented)
+Energy Shield: 75 (augmented)
+--------
+Requires: Level 61, 86 (unmet) Int
+--------
+Item Level: 66
+--------
+{ Prefix Modifier "Celestial" (Tier: 3) — Mana, Energy Shield }
+32(27-32)% increased Energy Shield
++24(21-26) to maximum Mana"#;
+    let result = &classify(input)[0];
+    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.rule, "protected.class");
+    assert_eq!(
+        classify(&input.replace("Foci", "Wands"))[0].rule,
+        "protected.base"
+    );
+}
+
+#[test]
 fn copied_boots_count_eligible_tiers_with_underscored_ids() {
     let copied = include_str!("fixtures/copied.txt");
     let items = classify(copied);

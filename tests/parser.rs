@@ -288,6 +288,87 @@ Bejewelled
 }
 
 #[test]
+fn resistance_charms_are_distinct_from_immunity_charms() {
+    let ruby = r#"Item Class: Charms
+Rarity: Magic
+Bright Ruby Charm of the Practitioner
+--------
+Lasts 4 Seconds
+Consumes 16 (augmented) of 40 Charges on use
+Currently has 0 Charges
++25% to Fire Resistance
+--------
+Requires: Level 28
+--------
+Item Level: 66
+--------
+{ Implicit Modifier }
+Used when you take Fire damage from a Hit
+--------
+{ Prefix Modifier "Bright" (Tier: 4) — Charm }
+Also grants 179(148-200) Guard
+{ Suffix Modifier "of the Practitioner" (Tier: 5) }
+20(20-18)% reduced Charges per use
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters."#;
+    let topaz = ruby.replace("Ruby", "Topaz").replace("Fire", "Lightning");
+    for text in [ruby, &topaz] {
+        let result = &classify(text)[0];
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.charm");
+    }
+    for invalid in [
+        "25% to Fire",
+        "+25% to Stun",
+        "+0% to Fire",
+        "+101% to Fire",
+    ] {
+        assert_eq!(
+            classify(&ruby.replace("+25% to Fire", invalid))[0].rule,
+            "protected.incomplete"
+        );
+    }
+    let immunity = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let mixed = format!("{immunity}\n\n+25% to Fire Resistance");
+    assert_eq!(classify(&mixed)[0].rule, "protected.incomplete");
+    let swapped = immunity.replace("Grants Immunity to Bleeding", "+25% to Fire Resistance");
+    assert_eq!(classify(&swapped)[0].action, Action::Review);
+}
+
+#[test]
+fn spirit_is_a_sceptre_property_only() {
+    let sceptre = r#"Item Class: Sceptres
+Rarity: Magic
+Razor-sharp Wrath Sceptre
+--------
+Spirit: 100
+--------
+Requires: Level 49, 87 (unmet) Int
+--------
+Item Level: 68
+--------
+Grants Skill: Level 15 Fulmination
+--------
+{ Prefix Modifier "Razor-sharp" (Tier: 3) — Damage, Physical, Attack }
+Allies in your Presence deal 7(7-11) to 16(14-20) added Attack Physical Damage"#;
+    let item = &parse(sceptre)[0];
+    assert_eq!(item.issue, None);
+    assert_eq!(item.spirit, Some(100));
+    let result = &classify(sceptre)[0];
+    assert_eq!(result.rule, "review.unmatched");
+    assert_eq!(result.action, Action::Review);
+    for invalid in ["0", "-1", "100%", "1.5", "100\nSpirit: 100"] {
+        let input = sceptre.replace("Spirit: 100", &format!("Spirit: {invalid}"));
+        assert_eq!(classify(&input)[0].rule, "protected.incomplete");
+    }
+    let bow = REAL.replace("Item Level: 65", "Spirit: 100\nItem Level: 65");
+    assert_eq!(classify(&bow)[0].rule, "protected.incomplete");
+}
+
+#[test]
 fn malformed_fields_do_not_disappear() {
     for (from, to) in [
         ("Item Level: 65", ""),

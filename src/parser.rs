@@ -21,6 +21,7 @@ pub struct Item {
     pub reload_hundredths: Option<u32>,
     pub critical_chance: Option<f64>,
     pub block_chance: Option<u8>,
+    pub spirit: Option<u32>,
     pub granted_skill: Option<String>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
@@ -143,6 +144,9 @@ impl Item {
                         .ok()
                         .filter(|n| (1..=100).contains(n))?,
                 );
+            }
+            "Spirit" if matches!(self.class.as_str(), "Sceptres" | "Sceptre") => {
+                self.spirit = Some(value.parse::<u32>().ok().filter(|n| *n > 0)?);
             }
             "Grants Skill" => {
                 let name = if let Some(rest) = value.strip_prefix("Level ") {

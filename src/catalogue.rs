@@ -264,6 +264,7 @@ impl Catalogue {
             "Body Armour" => "Body Armours".to_owned(),
             "TowerShield" => "Tower Shields".to_owned(),
             "CrestShield" => "Crest Shields".to_owned(),
+            "Focus" => "Foci".to_owned(),
             "Warstaff" => "Quarterstaves".to_owned(),
             "Staff" => "Staves".to_owned(),
             "UtilityFlask" => "Charms".to_owned(),
