@@ -4,6 +4,32 @@ const COPIED: &str = include_str!("fixtures/copied.txt");
 const DEFAULTS: &str = include_str!("../config/rules.toml");
 
 #[test]
+fn leech_alone_is_not_an_offensive_modifier_in_review_statistics() {
+    let bow = r#"Item Class: Bows
+Rarity: Magic
+Greatbow of the Arid
+--------
+Physical Damage: 33-68
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.10
+Item Level: 65
+--------
+{ Implicit Modifier }
++20% to Maximum Quality
+50% reduced Projectile Range
+--------
+{ Suffix Modifier "of the Arid" (Tier: 3) }
+Leeches 6.71(6-6.9)% of Physical Damage as Mana"#;
+    let rules = Rules::parse(
+        &DEFAULTS.replace("allow_utility_rolls = true", "allow_utility_rolls = false"),
+    )
+    .unwrap();
+    let items = classify_using(bow, Catalogue::bundled(), &rules, &Profile::default());
+    assert_eq!(items[0].rule, "review.unmatched");
+    assert_eq!(items[0].review_category, None);
+}
+
+#[test]
 fn high_innate_critical_chance_is_distinct_from_a_local_bonus() {
     let staff = r#"Item Class: Quarterstaves
 Rarity: Rare

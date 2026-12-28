@@ -498,7 +498,20 @@ pub(crate) fn review_category(item: &Item, gear: &Equipment, r: &Disposal) -> Op
     {
         Some("isolated_mana")
     } else if slot.attack_weapon()
-        && stats.any(|s| desirable(slot, s))
+        && stats.any(|s| {
+            matches!(
+                s.template.as_str(),
+                "Adds # to # Physical Damage"
+                    | "Adds # to # Cold Damage"
+                    | "Adds # to # Lightning Damage"
+                    | "Adds # to # Fire Damage"
+                    | "#% increased Physical Damage"
+                    | "#% increased Elemental Damage with Attacks"
+                    | "#% increased Attack Speed"
+                    | "#% increased Critical Hit Chance"
+                    | "#% to Critical Damage Bonus"
+            )
+        })
         && item.dps()? <= f64::from(attack_limit(item, slot, r)?)
         && crate::equipment::consistent_attack(item)
     {
