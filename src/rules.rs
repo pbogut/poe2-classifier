@@ -556,6 +556,26 @@ pub(crate) fn review_category(item: &Item, gear: &Equipment, r: &Disposal) -> Op
 
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
+    if item.rarity == "Normal" {
+        // Inspection requires salvage material, no implicits and no modifiers.
+        match gear.slot {
+            Slot::Caster => {
+                weak_caster(item, t, r.caster.as_ref()?)?;
+            }
+            slot if slot.armour() || slot == Slot::Focus => {
+                defence_bonuses(item)?;
+            }
+            slot if slot.attack_weapon() && crate::equipment::consistent_attack(item) => (),
+            _ => return None,
+        }
+        return Some(disposal(
+            item,
+            gear,
+            r,
+            "normal.salvage",
+            "Plain normal equipment".into(),
+        ));
+    }
     if gear.slot == Slot::Charm {
         return Some(match item.charm.weak(item, r.max_charm_duration_percent?) {
             Some(reason) => disposal(item, gear, r, "charm.weak", reason),

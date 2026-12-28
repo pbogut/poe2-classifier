@@ -82,11 +82,12 @@ pub fn classify_items(
     items
         .iter()
         .map(|item| {
-            let check = equipment::inspect(item, catalogue, rules.disposal.attack.as_ref());
+            let check = equipment::inspect(item, catalogue, &rules.disposal);
             let decision = match &check {
                 Err((rule, reason)) => rules::Decision::review(rule, *reason),
                 Ok(gear) => rules::decide(item, gear, rules, profile),
             };
+            let affixes = check.as_ref().ok().filter(|_| item.rarity != "Normal");
             Classification {
                 id: ulid::Ulid::generate().to_string(),
                 review_category: match &check {
@@ -99,8 +100,8 @@ pub fn classify_items(
                     dps: item.dps(),
                     prefixes: item.count(Kind::Prefix),
                     suffixes: item.count(Kind::Suffix),
-                    open_prefixes: check.as_ref().ok().map(|g| g.open_prefixes),
-                    open_suffixes: check.as_ref().ok().map(|g| g.open_suffixes),
+                    open_prefixes: affixes.map(|g| g.open_prefixes),
+                    open_suffixes: affixes.map(|g| g.open_suffixes),
                 },
                 name: item.name.clone(),
                 base: item.base.clone(),

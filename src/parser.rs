@@ -427,6 +427,12 @@ fn parse_one(raw: &[&str], offset: usize) -> Item {
     item.base = match (rarity, names) {
         ("Rare", [base]) if item.unidentified => Some(base.text.to_owned()),
         ("Magic", [_]) => item.magic_base(),
+        ("Normal", [base]) if item.quality.unwrap_or(0) > 0 => Some(
+            base.text
+                .strip_prefix("Superior ")
+                .unwrap_or(base.text)
+                .to_owned(),
+        ),
         ("Rare" | "Unique", [_, base]) | ("Normal", [base]) => Some(base.text.to_owned()),
         _ => None,
     };

@@ -1,5 +1,5 @@
 use crate::catalogue::Base;
-use crate::config::Attack;
+use crate::config::Disposal;
 use crate::{Catalogue, Item, Kind};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
@@ -22,6 +22,7 @@ pub enum Slot {
     Caster,
     Quiver,
     Shield,
+    Focus,
     Boots,
     Helmet,
     Gloves,
@@ -260,7 +261,7 @@ pub fn consistent_attack(item: &Item) -> bool {
 pub fn inspect<'a>(
     item: &'a Item,
     data: &Catalogue,
-    attack: Option<&Attack>,
+    rules: &Disposal,
 ) -> Result<Equipment, Protection<'a>> {
     if matches!(item.class.as_str(), "Jewel" | "Jewels") {
         return Err(("protected.jewel", "Jewels need individual evaluation"));
@@ -271,11 +272,15 @@ pub fn inspect<'a>(
     ) {
         return Err(("protected.tablet", "Protected tablet"));
     }
-    if !matches!(item.rarity.as_str(), "Magic" | "Rare") {
+    let normal = item.rarity == "Normal"
+        && rules.prefer_salvage
+        && rules.screening_for(item).is_some_and(|s| s.salvage_normal)
+        && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0);
+    if !normal && !matches!(item.rarity.as_str(), "Magic" | "Rare") {
         let reason = if item.rarity.is_empty() {
             item.issue.as_deref().unwrap_or("Missing Rarity")
         } else {
-            "Only ordinary magic and rare gear is supported"
+            "Rarity or base outside disposal rules"
         };
         return Err(("protected.rarity", reason));
     }
@@ -301,8 +306,15 @@ pub fn inspect<'a>(
     if base.unresolved_skills {
         return Err(("protected.skills", "Multiple or unresolved granted skills"));
     }
-    let slot = Slot::from_class(&base.item_class)
-        .ok_or(("protected.class", "Unsupported equipment class"))?;
+    let slot = if normal && base.item_class == "Focus" {
+        Slot::Focus
+    } else {
+        Slot::from_class(&base.item_class)
+            .ok_or(("protected.class", "Unsupported equipment class"))?
+    };
+    if normal && (!base.implicits.is_empty() || !item.modifiers.is_empty()) {
+        return Err(("protected.special", "Normal gear with modifiers"));
+    }
     if base.drop_level > u16::from(level) {
         return Err((
             "protected.level",
@@ -340,6 +352,7 @@ pub fn inspect<'a>(
     {
         return Err(("protected.properties", "Unexpected equipment properties"));
     }
+    let attack = rules.attack.as_ref();
     let max_critical = match attack {
         Some(a) if slot == Slot::Dagger => a.max_dagger_displayed_critical_percent,
         Some(a) => a.max_displayed_critical_percent,
@@ -403,12 +416,18 @@ pub fn inspect<'a>(
             ));
         }
     }
-    let limit = if item.rarity == "Magic" { 1 } else { 3 };
+    let limit = if normal {
+        0
+    } else if item.rarity == "Magic" {
+        1
+    } else {
+        3
+    };
     let prefixes = item.count(Kind::Prefix);
     let suffixes = item.count(Kind::Suffix);
     if prefixes > limit
         || suffixes > limit
-        || prefixes + suffixes == 0
+        || (!normal && prefixes + suffixes == 0)
         || (item.rarity == "Rare" && prefixes + suffixes < 3)
     {
         return Err((

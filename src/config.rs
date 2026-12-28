@@ -72,6 +72,24 @@ pub(crate) struct Disposal {
     pub max_attack_speed: u16,
     pub caster: Option<Caster>,
     pub attack: Option<Attack>,
+    pub screening: Option<Screening>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Screening {
+    pub min_item_level: u8,
+    pub max_item_level: u8,
+    pub salvage_normal: bool,
+}
+
+impl Disposal {
+    pub fn screening_for(&self, item: &crate::Item) -> Option<&Screening> {
+        let level = item.level?;
+        self.screening
+            .as_ref()
+            .filter(|s| (s.min_item_level..=s.max_item_level).contains(&level))
+    }
 }
 
 #[derive(Deserialize)]
@@ -119,6 +137,11 @@ pub(crate) enum Preference {
 impl Rules {
     pub fn parse(text: &str) -> Result<Self, String> {
         let r: Rules = toml::from_str(text).map_err(|e| e.to_string())?;
+        if r.disposal.screening.as_ref().is_some_and(|s| {
+            s.min_item_level == 0 || s.min_item_level > s.max_item_level || s.max_item_level > 100
+        }) {
+            return Err("invalid screening item level range".into());
+        }
         if r.general
             .crafting_bases
             .iter()

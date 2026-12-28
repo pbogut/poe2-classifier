@@ -132,7 +132,11 @@ Attribute requirements accept full names and abbreviations, with optional `(unme
 
 Tower Shields, Crest Shields, Targes and Bucklers stay in `REVIEW`. The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
 
-The same screening rules apply across item levels. The parser accepts levels 1 through 100. The base and modifiers must be available at the item's level. For example, the level 13 Felt Cap in [levels.txt](tests/fixtures/levels.txt) has two T7 rolls and 103 evasion, matching 58 from the base plus 45 from the prefix.
+The parser accepts levels 1 through 100. The base and modifiers must be available at the item's level. For example, the level 13 Felt Cap in [levels.txt](tests/fixtures/levels.txt) has two T7 rolls and 103 evasion, matching 58 from the base plus 45 from the prefix.
+
+The additional `[disposal.screening]` rules default to item levels 65 through 70. Omit the section to keep only the original checks across all levels.
+
+- `salvage_normal` and `prefer_salvage` together allow `SALVAGE` for plain normal armour, Foci and weapons with quality or ordinary sockets. The classifier checks the base properties or built-in caster skill. Implicits, explicit modifiers, jewel sockets, runes and protected crafting bases keep the item in review. Normal items never get `DISENCHANT` or `VENDOR`.
 
 The [protected crafting bases](config/crafting-bases.txt) get `REVIEW` even with weak rolls. These names are a conservative selection of high-end bases, not a price list. To replace the list, set `crafting_bases = ["Freebooter Cap", "Warmonger Bow"]` under `[general]` in a custom rules file. Use exact catalogue names and include every base you want protected.
 
@@ -157,7 +161,7 @@ For example, [Gloom Urge](tests/fixtures/armour.txt) has 124 life, 32% total ele
 
 A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
-Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, unsupported bases, unknown modifiers and special crafting states. Quivers with the bow requirement, sceptres with `Spirit`, Foci and resistance charms also stay in review.
+Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, unsupported bases, unknown modifiers and special crafting states. Quivers with the bow requirement, sceptres with `Spirit`, magic and rare Foci and resistance charms also stay in review.
 
 The parser distinguishes ordinary `S` sockets from jewel sockets marked `J`. Jewel sockets, unidentified items and socketed runes always get `REVIEW`. Neither standalone `(rune)` lines nor `{ Rune Modifier }` blocks count as prefixes or suffixes.
 

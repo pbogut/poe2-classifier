@@ -70,3 +70,9 @@ max_elemental_attack_percent = 52
 max_increased_critical_percent = 26
 max_displayed_critical_percent = 10
 max_dagger_displayed_critical_percent = 20
+
+# Additional checks calibrated on early maps. Omit for the original checks only.
+[disposal.screening]
+min_item_level = 65
+max_item_level = 70
+salvage_normal = true
