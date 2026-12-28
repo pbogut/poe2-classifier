@@ -38,7 +38,12 @@ fn complementary_attack_rolls_use_actual_damage() {
 #[test]
 fn special_implicit_and_explicit_charm_protection() {
     let ring = "Item Class: Rings\nRarity: Normal\nUnset Ring\n--------\nItem Level: 70\n{ Implicit Modifier }\nGrants 1 additional Skill Slot";
-    assert_eq!(classify(ring)[0].rule, "general.skill_slot");
+    assert_eq!(classify(ring)[0].action, Action::Vendor);
+    let useful = format!(
+        "{}\n{{ Suffix Modifier \"of the Furnace\" (Tier: 4) }}\n+30(26-30)% to Fire Resistance",
+        ring.replace("Normal\nUnset Ring", "Magic\nUnset Ring of the Furnace")
+    );
+    assert_eq!(classify(&useful)[0].rule, "general.skill_slot");
     let rules = Rules::parse(
         &include_str!("../config/rules.toml").replace("max_charm_duration_percent = 35", ""),
     )
@@ -50,6 +55,292 @@ fn special_implicit_and_explicit_charm_protection() {
     assert_eq!(
         classify_using(charm, Catalogue::bundled(), &rules, &Profile::default())[0].rule,
         "protected.charm"
+    );
+}
+
+#[test]
+fn exceptional_life_and_resistance_can_make_a_full_magic_item_worth_reviewing() {
+    let amulet = r#"Item Class: Amulets
+Rarity: Magic
+Athlete's Bloodstone Amulet of the Furnace
+--------
+Item Level: 67
+{ Implicit Modifier }
++40(30-40) to maximum Life
+{ Prefix Modifier "Athlete's" (Tier: 1) }
++149(140-159) to maximum Life
+{ Suffix Modifier "of the Furnace" (Tier: 4) }
++30(26-30)% to Fire Resistance"#;
+    assert_eq!(classify(amulet)[0].rule, "defence.combination");
+    let weaker = amulet
+        .replace("Athlete's", "Stalwart")
+        .replace("Tier: 1", "Tier: 6")
+        .replace("149(140-159)", "45(40-59)");
+    assert_eq!(classify(&weaker)[0].action, Action::Vendor);
+}
+
+#[test]
+fn runes_count_toward_properties_and_profile_but_do_not_force_review() {
+    let helm = r#"Item Class: Helmets
+Rarity: Magic
+Oyster's Masked Greathelm of the Bear
+--------
+Armour: 430 (augmented)
+Sockets: S
+Item Level: 72
+18% increased Armour, Evasion and Energy Shield (rune)
+{ Prefix Modifier "Oyster's" (Tier: 6) }
+8(6-13)% increased Armour
++9(7-10) to maximum Life
+{ Suffix Modifier "of the Bear" (Tier: 6) }
++14(13-16) to Strength"#;
+    assert_eq!(classify(helm)[0].action, Action::Salvage);
+    for bad in [
+        helm.replace("430", "429"),
+        helm.replace("18%", "19%"),
+        helm.replace("Sockets: S", ""),
+        helm.replace("Armour, Evasion", "Strange, Evasion"),
+    ] {
+        assert_eq!(classify(&bad)[0].action, Action::Invalid);
+    }
+    let cap = "Item Class: Helmets\nRarity: Normal\nPlumed Cap\n--------\nEvasion Rating: 279\nItem Level: 80\nSockets: S\n{ Rune Modifier }\n+75 to maximum Life";
+    let profile = Profile::parse("[[review]]\nslot='helmet'\nminimum={life=75}").unwrap();
+    assert_eq!(classify(cap)[0].action, Action::Salvage);
+    assert_eq!(
+        classify_using(cap, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+}
+
+#[test]
+fn attack_runes_must_match_damage_and_exact_ties_can_round_down() {
+    let bow = r#"Item Class: Bows
+Rarity: Magic
+Serrated Heavy Bow of Ire
+--------
+Physical Damage: 71-118 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+Item Level: 71
+{ Implicit Modifier }
+Mark Skills have +1 to Limit
+{ Prefix Modifier "Serrated" (Tier: 7) }
+58(50-64)% increased Physical Damage
+{ Suffix Modifier "of Ire" (Tier: 6) }
++11(10-11)% to Critical Damage Bonus"#;
+    for hi in [117, 118, 119, 120] {
+        let expected = if (118..=119).contains(&hi) {
+            Action::Vendor
+        } else {
+            Action::Invalid
+        };
+        assert_eq!(
+            classify(&bow.replace("71-118", &format!("71-{hi}")))[0].action,
+            expected
+        );
+    }
+    let rune = bow.replace(
+        "Item Level: 71",
+        "Sockets: S\nItem Level: 71\nAdds 1 to 30 Lightning Damage (rune)",
+    );
+    assert_eq!(classify(&rune)[0].action, Action::Invalid);
+    let displayed = rune.replace(
+        "Critical Hit Chance:",
+        "Lightning Damage: 1-30\nCritical Hit Chance:",
+    );
+    assert_eq!(classify(&displayed)[0].action, Action::Salvage);
+}
+
+#[test]
+fn rune_effects_match_the_slot_and_number_of_sockets() {
+    let wand = "Item Class: Wands\nRarity: Normal\nSearing Wand\n--------\nSockets: S\nItem Level: 80\nGrants Skill: Level 16 Burning Effigy\n+75 to maximum Mana (rune)";
+    assert_eq!(classify(wand)[0].action, Action::Salvage);
+    assert_eq!(
+        classify(&wand.replace("+75", "+76"))[0].action,
+        Action::Invalid
+    );
+    let bow = "Item Class: Bows\nRarity: Normal\nHeavy Bow\n--------\nPhysical Damage: 63-99\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.15\nSockets: S S\nItem Level: 80\nAdds 18 to 24 Physical Damage (rune)\n{ Implicit Modifier }\nMark Skills have +1 to Limit";
+    assert_eq!(classify(bow)[0].action, Action::Salvage);
+    assert_eq!(
+        classify(&bow.replace("S S\n", "S\n"))[0].action,
+        Action::Invalid
+    );
+    let mace = "Item Class: One Hand Maces\nRarity: Normal\nKalguuran Forgehammer\n--------\nPhysical Damage: 33-55\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.45\nItem Level: 80\n{ Implicit Modifier }\nHas 3 Sockets";
+    assert_eq!(classify(mace)[0].action, Action::Invalid);
+    assert_eq!(
+        classify(&mace.replace("Item Level:", "Sockets: S S S\nItem Level:"))[0].action,
+        Action::Review
+    );
+}
+
+#[test]
+fn weapon_implicits_change_the_expected_damage_and_granted_skill() {
+    let sword = "Item Class: One Hand Swords\nRarity: Normal\nCharred Shortsword\n--------\nPhysical Damage: 15-28\nFire Damage: 6-12\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.45\nItem Level: 75\n{ Implicit Modifier }\nIgnites you inflict deal Damage 20(15-25)% faster";
+    assert_eq!(classify(sword)[0].action, Action::Vendor);
+    assert_eq!(
+        classify(&sword.replace("15-28\nFire Damage: 6-12", "22-41"))[0].action,
+        Action::Invalid
+    );
+    let spear = "Item Class: Spears\nRarity: Normal\nStriking Spear\n--------\nPhysical Damage: 13-53\nLightning Damage: 13-53\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.55\nItem Level: 75\nGrants Skill: Spear Throw\n{ Implicit Modifier }\n+20 to Spirit";
+    assert_eq!(classify(spear)[0].action, Action::Vendor);
+    let two_hand = "Item Class: Two Hand Swords\nRarity: Normal\nBalanced Longsword\n--------\nPhysical Damage: 92-124\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.20\nItem Level: 80\nGrants Skill: Parry";
+    assert_eq!(classify(two_hand)[0].action, Action::Vendor);
+    let legacy =
+        Rules::parse(&include_str!("../config/rules.toml").replace("review_by_value = true", ""))
+            .unwrap();
+    let magic = format!(
+        "{}\n{{ Suffix Modifier \"of Ire\" (Tier: 6) }}\n+11(10-11)% to Critical Damage Bonus",
+        two_hand.replace(
+            "Normal\nBalanced Longsword",
+            "Magic\nBalanced Longsword of Ire"
+        )
+    );
+    assert_eq!(
+        classify_using(&magic, Catalogue::bundled(), &legacy, &Profile::default())[0].rule,
+        "protected.implicit"
+    );
+    assert_eq!(
+        classify(&two_hand.replace("Grants Skill: Parry", ""))[0].action,
+        Action::Invalid
+    );
+    let crossbow = "Item Class: Crossbows\nRarity: Normal\nCumbrous Crossbow\n--------\nPhysical Damage: 23-90\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.50\nReload Time: 0.90\nItem Level: 80\n{ Implicit Modifier }\n+1 to Ballista Totem Limit";
+    assert_eq!(classify(crossbow)[0].action, Action::Vendor);
+    let trap = "Item Class: Traps\nRarity: Normal\nBrazier Trap\n--------\nPhysical Damage: 14-24\nFire Damage: 7-12\nCritical Hit Chance: 10.00%\nAttacks per Second: 1.65\nItem Level: 80\nGrants Skill: Shrapnel Trap\n{ Implicit Modifier }\nIgnites you inflict spread to other Enemies that\nstay within 1.5 metres for 0.5 seconds";
+    assert_eq!(classify(trap)[0].action, Action::Vendor);
+    assert_eq!(
+        classify(&trap.replace("1.5 metres", "1.6 metres"))[0].action,
+        Action::Invalid
+    );
+    assert_eq!(
+        classify(&crossbow.replace("0.90", "0.85"))[0].action,
+        Action::Invalid
+    );
+}
+
+#[test]
+fn all_attributes_contributes_to_individual_profile_minimums() {
+    let amulet = "Item Class: Amulets\nRarity: Magic\nStellar Amulet of the Phantom\n--------\nItem Level: 80\n{ Implicit Modifier }\n+7(5-7) to all Attributes\n{ Suffix Modifier \"of the Phantom\" (Tier: 1) }\n+33(31-33) to Dexterity";
+    let profile = Profile::parse(
+        "[[review]]\nslot='amulet'\nminimum={dexterity=40,strength=7,intelligence=7}",
+    )
+    .unwrap();
+    assert_eq!(classify(amulet)[0].action, Action::Vendor);
+    assert_eq!(
+        classify_using(amulet, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+}
+
+#[test]
+fn skill_levels_must_be_verified_and_the_granted_skill_alone_has_no_cutoff() {
+    let quiver = r#"Item Class: Quivers
+Rarity: Magic
+Perforating Penetrating Quiver of the Archer
+--------
+Item Level: 66
+{ Implicit Modifier }
++100% Surpassing chance to Pierce a target
+{ Prefix Modifier "Perforating" (Tier: 4) }
+30(26-30)% increased Damage with Bow Skills
+{ Suffix Modifier "of the Archer" (Tier: 1) }
++1 to Level of all Projectile Skills"#;
+    assert_eq!(classify(quiver)[0].rule, "general.skills");
+    assert_eq!(
+        classify(&quiver.replace("+1 to Level", "+5 to Level"))[0].action,
+        Action::Invalid
+    );
+    let wand = include_str!("fixtures/copied.txt")
+        .split("\n\n")
+        .nth(3)
+        .unwrap();
+    assert_eq!(
+        classify(&wand.replace("Level 14", "Level 16"))[0].action,
+        Action::Salvage
+    );
+}
+
+#[test]
+fn rolled_belt_slots_are_bounded_and_cannot_repeat() {
+    let belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nItem Level: 70\n{ Implicit Modifier }\n31(30-40)% increased Mana Recovery from Flasks";
+    let slots = "\n{ Implicit Modifier }\nHas 2(1-2) Charm Slots";
+    assert_eq!(
+        classify(&format!(
+            "{belt}\n{{ Implicit Modifier }}\nHas 1 Charm Slot"
+        ))[0]
+            .action,
+        Action::Vendor
+    );
+    assert_eq!(
+        classify(&format!("{belt}{slots}"))[0].action,
+        Action::Vendor
+    );
+    assert_eq!(
+        classify(&format!("{belt}{slots}{slots}"))[0].action,
+        Action::Invalid
+    );
+    assert_eq!(
+        classify(&format!("{belt}{slots}").replace("2(1-2)", "3(1-3)"))[0].action,
+        Action::Invalid
+    );
+}
+
+#[test]
+fn stacked_life_runes_can_complement_elemental_mitigation() {
+    let plate = r#"Item Class: Body Armours
+Rarity: Magic
+Reinforced Ornate Plate of Furring
+--------
+Armour: 625 (augmented)
+Sockets: S S
+Item Level: 70
++150 to maximum Life (rune)
+{ Implicit Modifier }
+Regenerate 1.55(1.5-2.5)% of maximum Life per second
+{ Prefix Modifier "Reinforced" (Tier: 8) }
+26(15-26)% increased Armour
+{ Suffix Modifier "of Furring" (Tier: 2) }
++41(38-43)% of Armour also applies to Elemental Damage"#;
+    assert_eq!(classify(plate)[0].rule, "armour.elemental");
+    assert_eq!(
+        classify(&plate.replace("S S\n", "S\n"))[0].action,
+        Action::Invalid
+    );
+    assert_eq!(
+        classify(&plate.replace("+150", "+75"))[0].action,
+        Action::Salvage
+    );
+}
+
+#[test]
+fn non_displayed_implicit_effects_still_require_the_right_properties() {
+    let trap = r#"Item Class: Traps
+Rarity: Magic
+Steady Medallion Trap
+--------
+Physical Damage: 34-56
+Critical Hit Chance: 12.00%
+Attacks per Second: 1.70
+Sockets: S S
+Item Level: 71
+Grants Skill: Shrapnel Trap
+{ Prefix Modifier "Steady" (Tier: 5) }
++191(168-236) to Accuracy Rating"#;
+    assert_eq!(classify(trap)[0].action, Action::Salvage);
+    assert_eq!(
+        classify(&trap.replace("Shrapnel Trap", "Other Trap"))[0].action,
+        Action::Invalid
+    );
+    let dagger = "Item Class: Daggers\nRarity: Normal\nHexed Blade\n--------\nPhysical Damage: 20-42\nCold Damage: 6-14 (cold)\nCritical Hit Chance: 17.50%\nAttacks per Second: 1.80\nItem Level: 75";
+    assert_eq!(classify(dagger)[0].action, Action::Vendor);
+    assert_eq!(
+        classify(&dagger.replace("6-14", "7-14"))[0].action,
+        Action::Invalid
+    );
+    let staff = "Item Class: Quarterstaves\nRarity: Normal\nSmooth Quarterstaff\n--------\nPhysical Damage: 57-78\nCritical Hit Chance: 0.00%\nAttacks per Second: 1.40\nItem Level: 65\n{ Implicit Modifier }\n50% increased Broken Stance Magnitude";
+    assert_eq!(classify(staff)[0].action, Action::Vendor);
+    assert_eq!(
+        classify(&staff.replace("50%", "51%"))[0].action,
+        Action::Invalid
     );
 }
 

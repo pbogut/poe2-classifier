@@ -14,9 +14,6 @@ pub(crate) fn inspection_failure(item: &Item, rule: &'static str, reason: &str) 
             Decision::review(rule, reason)
         }
         ("Currency", _) => Decision::review(rule, "Currency or exchange item"),
-        (_, "protected.implicit" | "protected.rune" | "general.skills" | "weapon.critical") => {
-            Decision::review(rule, reason)
-        }
         _ => Decision::invalid(rule, reason),
     }
 }
@@ -102,7 +99,7 @@ impl Totals {
             .join(", ")
     }
 
-    fn from_item(item: &Item) -> Self {
+    fn from_item(item: &Item, by_value: bool) -> Self {
         use Metric::*;
         let mut totals = Self::default();
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
@@ -130,6 +127,12 @@ impl Totals {
                 "# to Strength" => Strength,
                 "# to Dexterity" => Dexterity,
                 "# to Intelligence" => Intelligence,
+                "# to all Attributes" if by_value => {
+                    for key in [Strength, Dexterity, Intelligence] {
+                        *totals.0.entry(key).or_default() += roll.value;
+                    }
+                    continue;
+                }
                 "#% increased Spell Damage" => SpellDamage,
                 "#% more Spell Damage" => MoreSpellDamage,
                 "#% increased Cast Speed" => CastSpeed,
@@ -302,6 +305,22 @@ fn general(
         return Some(Decision::review("general.combination", reasons.join(", ")));
     }
     use Metric::*;
+    if by_value
+        && t.get(ElementalResistance) >= 25.
+        && item.modifiers.iter().any(|m| {
+            m.kind == Kind::Prefix
+                && m.tier == Some(1)
+                && m.stats.iter().any(|s| {
+                    s.template == "# to maximum Life"
+                        && s.rolls[0].value >= f64::from(r.exceptional_life)
+                })
+        })
+    {
+        return Some(Decision::review(
+            "defence.combination",
+            format!("T1 life, {}", t.describe([Life, ElementalResistance])),
+        ));
+    }
     for (key, minimum, free) in [
         (Life, r.exceptional_life, gear.open_suffixes),
         (FireResistance, r.exceptional_resistance, gear.open_prefixes),
@@ -816,7 +835,8 @@ fn disposal(
 ) -> Decision {
     let mut reasons = vec![reason];
     let action = if r.prefer_salvage
-        && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0)
+        && (item.quality.unwrap_or(0) > 0
+            || !item.has_jewel_socket && item.sockets.unwrap_or(0) > 0)
         && !matches!(gear.slot, Slot::Ring | Slot::Amulet)
     {
         reasons.push(format!(
@@ -845,7 +865,7 @@ fn disposal(
 }
 
 pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Profile) -> Decision {
-    let totals = Totals::from_item(item);
+    let totals = Totals::from_item(item, rules.disposal.review_by_value);
     let mut review = if gear.slot == Slot::Boots {
         boots(item, &totals, gear, &rules.boots)
     } else {

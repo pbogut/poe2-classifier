@@ -113,8 +113,9 @@ fn inline_runes_preserve_rolls_and_never_count_as_affixes() {
     assert_eq!(item.modifiers[0].stats[0].template, "#% to Fire Resistance");
     assert_eq!(item.modifiers[1].stats[0].rolls[0].value, 0.45);
     let result = &classify(&input)[0];
+    // Both effects are armour-only, even though the syntax is valid.
     assert_eq!(result.rule, "protected.rune");
-    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.action, Action::Invalid);
     assert_eq!(result.stats.open_prefixes, None);
     let bad = input.replace("+18%", "+18(1-10)%");
     assert_eq!(classify(&bad)[0].rule, "protected.incomplete");
@@ -283,10 +284,10 @@ Bejewelled
     assert_eq!(item.issue, None);
     assert!(item.has_jewel_socket);
     assert_eq!(item.sockets, Some(1));
-    assert_eq!(classify(sword)[0].rule, "protected.special");
+    assert_eq!(classify(sword)[0].action, Action::Vendor);
     let bow = REAL.split("\n\n").next().unwrap();
     let socketed = bow.replace("Item Level:", "Sockets: S J\nItem Level:");
-    assert_eq!(classify(&socketed)[0].action, Action::Review);
+    assert_eq!(classify(&socketed)[0].action, Action::Invalid);
     assert_eq!(
         classify(&socketed.replace("S J", "S S"))[0].action,
         Action::Salvage
@@ -370,6 +371,12 @@ Allies in your Presence deal 7(7-11) to 16(14-20) added Attack Physical Damage"#
     let result = &classify(sceptre)[0];
     assert_eq!(result.rule, "value.low");
     assert_eq!(result.action, Action::Vendor);
+    for property in ["", "Spirit: 101"] {
+        assert_eq!(
+            classify(&sceptre.replace("Spirit: 100", property))[0].action,
+            Action::Invalid
+        );
+    }
     for invalid in ["0", "-1", "100%", "1.5", "100\nSpirit: 100"] {
         let input = sceptre.replace("Spirit: 100", &format!("Spirit: {invalid}"));
         assert_eq!(classify(&input)[0].rule, "protected.incomplete");

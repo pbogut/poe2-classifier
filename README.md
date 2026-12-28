@@ -120,7 +120,7 @@ With the bundled `review_by_value = true`, verified ordinary gear defaults to `V
 
 The classifier checks the base, class, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. It looks for a profile match, a [protected crafting base](config/crafting-bases.txt), strong individual rolls and useful combinations. A hybrid counts once. Two desirable T1 or T2 affixes or three T3 or better qualify by default. [Slot rules](src/rules/value.rs) also check actual performance. Examples include:
 
-- 90 life with 40% combined elemental resistance, or 75% combined elemental resistance.
+- 90 life with 40% combined elemental resistance, or 75% combined elemental resistance. A T1 life prefix worth at least `exceptional_life` needs only 25% combined resistance.
 - At least 14% attack speed and an added attack damage roll averaging at least 15 on gloves, quivers, rings or amulets. A T1 added attack roll can qualify on its own.
 - 300 raw DPS on two-handed melee weapons and crossbows, or 220 on other attack weapons. Fast, high-critical weapons can qualify earlier.
 - 15% cast speed with 30% more spell damage or 60% increased spell damage.
@@ -135,7 +135,11 @@ For boots, the default review rules cover:
 
 All-elemental resistance contributes to fire, cold and lightning. Chaos stays separate. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element is invalid. Before disposal, simple local rolls must also agree with the displayed weapon properties.
 
-Attribute requirements accept full names and abbreviations, with optional `(unmet)` or `(augmented)` markers. `Strength` and `Str` count as the same attribute for duplicate checks. An unmet requirement has no effect on the recommendation. The parser accepts `Grants Skill:` with or without a level. Unexpected skills and explicit skill level bonuses stay in review.
+Attribute requirements accept full names and abbreviations, with optional `(unmet)` or `(augmented)` markers. `Strength` and `Str` count as the same attribute for duplicate checks. An unmet requirement has no effect on the recommendation. The classifier checks granted skills against the base. Explicit bonuses get a separate check: +1 projectile level on quivers, +2 skill levels on other non-attack gear, +4 on attack weapons or +2 with at least 170 raw DPS.
+
+Recognised rune effects contribute to profile and value checks. The classifier matches [supported effects](src/equipment.rs) to one or two runes for that slot and checks local damage and defences against the display. It accepts both adjacent integers for exact half points of physical damage. An unsupported rune, missing implicit or inconsistent display produces `INVALID`. A single `J` socket on a verified Bejewelled base contributes no salvage material. Rune values, sceptre Spirit and crossbow reload times use [Path of Building 2 base data](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data).
+
+The classifier keeps unidentified items, exceptional gear, passive jewels, tablets, currency and quest items separate from ordinary gear. It recommends `REVIEW` for these. An extra skill slot qualifies with 80 life or 30% combined elemental resistance.
 
 The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
 

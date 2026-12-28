@@ -85,12 +85,16 @@ fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
         } else {
             220.
         };
+        let crit = item.critical_chance?;
         if dps >= threshold
-            || dps >= 160. && t.get(AttackSpeed) >= 15. && item.critical_chance >= Some(15.)
+            || t.get(AttackSpeed) >= 15. && (crit >= 20. || dps >= 160. && crit >= 15.)
         {
             return Some(Decision::review(
                 "weapon.performance",
-                format!("{dps:.2} raw DPS, {}", t.describe([AttackSpeed])),
+                format!(
+                    "{dps:.2} raw DPS, {crit}% critical chance, {}",
+                    t.describe([AttackSpeed])
+                ),
             ));
         }
     }
@@ -104,6 +108,17 @@ fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
         ));
     }
     let stats = item.modifiers.iter().flat_map(|m| &m.stats);
+    for stat in stats.clone() {
+        if stat.template.starts_with("# to Level of ")
+            && stat.template.ends_with(" Skills")
+            && let Some(levels) = stat.rolls.first()
+            && (levels.value >= 4.
+                || !slot.attack_weapon() && (levels.value >= 2. || slot == Slot::Quiver)
+                || levels.value >= 2. && t.get(Dps) >= 170.)
+        {
+            return Some(Decision::review("general.skills", stat.describe()));
+        }
+    }
     let amount = |template: &str| {
         stats
             .clone()
@@ -112,10 +127,20 @@ fn combination(item: &Item, gear: &Equipment, t: &Totals) -> Option<Decision> {
             .sum::<f64>()
     };
     let spirit = amount("# to Spirit");
-    if amount("Grants # additional Skill Slot") > 0. {
+    let conversion = amount("#% of Armour also applies to Elemental Damage");
+    if conversion >= 35. && life >= 100. {
+        return Some(Decision::review(
+            "armour.elemental",
+            format!("{conversion}% of armour applies to elemental damage, {life} life"),
+        ));
+    }
+    if amount("Grants # additional Skill Slot") > 0. && (life >= 80. || resistance >= 30.) {
         return Some(Decision::review(
             "general.skill_slot",
-            "Grants an additional skill slot",
+            format!(
+                "Additional skill slot, {}",
+                t.describe([Life, ElementalResistance])
+            ),
         ));
     }
     let es = item

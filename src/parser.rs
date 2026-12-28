@@ -128,7 +128,7 @@ impl Item {
             }
             "Critical Hit Chance" => {
                 let n = value.strip_suffix('%')?.parse::<f64>().ok()?;
-                if !(n > 0.0 && n <= 100.0) {
+                if !(0.0..=100.0).contains(&n) {
                     return None;
                 }
                 self.critical_chance = Some(n);

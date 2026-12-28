@@ -54,10 +54,11 @@ impl Stat {
             | "Leeches #% of Physical Damage as Mana"
             | "Leech #% of Physical Attack Damage as Life"
             | "Leech #% of Physical Attack Damage as Mana"
-            | "Regenerate #% of maximum Life per second" => 100.,
+            | "Regenerate #% of maximum Life per second"
+            | "Flasks gain # charges per Second" => 100.,
             "# Life Regeneration per second"
-            | "Allies in your Presence Regenerate # Life per second"
-            | "Flasks gain # charges per Second" => 10.,
+            | "stay within # metres for # seconds"
+            | "Allies in your Presence Regenerate # Life per second" => 10.,
             _ => 1.,
         };
         self.rolls

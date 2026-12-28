@@ -109,6 +109,9 @@ pub fn increased_defences(template: &str) -> &'static [&'static str] {
         "#% increased Armour and Evasion" => &["Armour", "Evasion Rating"],
         "#% increased Armour and Energy Shield" => &["Armour", "Energy Shield"],
         "#% increased Evasion and Energy Shield" => &["Evasion Rating", "Energy Shield"],
+        "#% increased Armour, Evasion and Energy Shield" => {
+            &["Armour", "Evasion Rating", "Energy Shield"]
+        }
         _ => &[],
     }
 }
@@ -169,9 +172,10 @@ pub fn defence_bonuses(item: &Item) -> Option<DefenceBonuses> {
 }
 
 // These implicits appear as a skill property instead of an implicit block.
-fn implicit_skill(id: &str) -> Option<&'static str> {
+fn implicit_skill(id: &str, by_value: bool) -> Option<&'static str> {
     match id {
         "SpearImplicitDisplaySpearThrow1" => Some("Spear Throw"),
+        "SwordImplicitGrantsTwoHandParry1" if by_value => Some("Parry"),
         "SwordImplicitDisplayOffHandParry1"
         | "DaggerImplicitGrantsOffHandParry1"
         | "BucklerImplicitDisplayParry1" => Some("Parry"),
@@ -183,19 +187,44 @@ fn implicit_skill(id: &str) -> Option<&'static str> {
 
 const DIRK: &str = "DaggerImplicitLightningDamageAndElectricImpales1";
 
+// RePoE local_weapon_implicit_hidden_%_base_damage_is_* (2026-12-28).
+// Format 4 carries only lightning. Retain the other partial conversions
+// here until they are part of the catalogue.
+fn conversion(id: &str) -> Option<(&'static str, u32)> {
+    Some(match id {
+        "DaggerImplicitColdDamage1" => ("cold", 25),
+        "SwordImplicitFireDamageAndIgniteSpeed1"
+        | "SwordImplicitFireDamageAndIgniteSpeed2"
+        | "TalismanImplicitFireDamageAndFlammability1" => ("fire", 30),
+        "CrossbowImplicitFireDamageAndIgniteDuration1" | "TrapImplicitFireDamageAndSpread1" => {
+            ("fire", 35)
+        }
+        "MaceImplicitFireDamage1" => ("fire", 50),
+        _ => (
+            "lightning",
+            Catalogue::bundled()
+                .modifiers
+                .get(id)?
+                .lightning_conversion?,
+        ),
+    })
+}
+
 fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
     let p = &base.properties;
     let (lo, hi) = (p.physical_damage_min?, p.physical_damage_max?);
     let mut damage = BTreeMap::new();
     // Both components are truncated separately before applying local modifiers.
     let mut physical = 100;
-    if base.implicits.iter().any(|id| id == DIRK) {
-        let percent = Catalogue::bundled()
-            .modifiers
-            .get(DIRK)?
-            .lightning_conversion?;
+    for id in &base.implicits {
+        let Some((element, percent)) = conversion(id) else {
+            continue;
+        };
+        if physical != 100 {
+            return None;
+        }
         physical = 100u32.checked_sub(percent)?;
-        damage.insert("lightning".into(), (lo * percent / 100, hi * percent / 100));
+        damage.insert(element.into(), (lo * percent / 100, hi * percent / 100));
     }
     damage.insert(
         "physical".into(),
@@ -213,10 +242,12 @@ pub fn base_dps(base: &Base) -> Option<f64> {
 }
 
 // RePoE omits reload times. Base hundredths from PoB2 Data/Bases/crossbow.lua.
-fn consistent_reload(item: &Item, base: &Base, speed: f64) -> bool {
+fn consistent_reload(item: &Item, base: &Base, speed: f64, by_value: bool) -> bool {
     let Some(actual) = item.reload_hundredths else {
         // Older copies of plain crossbows can omit the reload line.
-        return base.item_class != "Crossbow" || base.implicits.is_empty();
+        return base.item_class != "Crossbow"
+            || base.implicits.is_empty()
+            || by_value && base.tags.iter().any(|t| t == "cannon");
     };
     let hundredths = match item.base.as_deref() {
         Some("Esoteric Crossbow" | "Extravagant Crossbow") => 95,
@@ -224,14 +255,27 @@ fn consistent_reload(item: &Item, base: &Base, speed: f64) -> bool {
         Some("Makeshift Crossbow") => 80,
         Some("Painted Crossbow") => 60,
         Some("Robust Crossbow" | "Stout Crossbow" | "Sturdy Crossbow") => 75,
+        _ if !by_value => return false,
+        Some("Construct Crossbow" | "Bleak Crossbow" | "Desolate Crossbow") => 100,
+        Some("Cumbrous Crossbow") => 90,
+        Some(
+            "Tense Crossbow" | "Blackfire Crossbow" | "Piercing Crossbow" | "Taut Crossbow"
+            | "Flexed Crossbow" | "Infernal Crossbow" | "Elegant Crossbow",
+        ) => 85,
+        Some("Dyad Crossbow" | "Twin Crossbow" | "Gemini Crossbow") => 80,
+        Some("Bombard Crossbow" | "Cannonade Crossbow" | "Siege Crossbow") => 75,
+        Some("Alloy Crossbow" | "Intricate Crossbow" | "Conscripted Instrument") => 70,
+        Some("Varnished Crossbow" | "Engraved Crossbow") => 60,
         _ => return false,
     };
     f64::from(actual) == (100. * f64::from(hundredths) / speed).round()
 }
 
-// Only called for disposal candidates with supported local rolls.
-// The displayed DPS calculation is independent of this consistency check.
 pub fn consistent_attack(item: &Item) -> bool {
+    verify_attack(item, false)
+}
+
+fn verify_attack(item: &Item, by_value: bool) -> bool {
     let Some(base) = Catalogue::bundled().base(item) else {
         return false;
     };
@@ -247,7 +291,7 @@ pub fn consistent_attack(item: &Item) -> bool {
     for stat in item
         .modifiers
         .iter()
-        .filter(|m| matches!(m.kind, Kind::Prefix | Kind::Suffix))
+        .filter(|m| m.kind != Kind::Implicit)
         .flat_map(|m| &m.stats)
     {
         match stat.template.as_str() {
@@ -270,13 +314,87 @@ pub fn consistent_attack(item: &Item) -> bool {
         }
     }
     let quality = 100.0 + f64::from(item.quality.unwrap_or(0));
-    let scale = |n: u32| (f64::from(n) * physical * quality / 10_000.).round() as u32;
+    // Copies can round exact half points in either direction. Keep the
+    // original half-up requirement for the legacy per-roll checks.
+    let scale = |n: u32, actual: u32| {
+        let value = f64::from(n) * physical * quality / 10_000.;
+        if by_value && value - f64::from(actual) == 0.5 {
+            actual
+        } else {
+            value.round() as u32
+        }
+    };
+    let Some(&(lo, hi)) = item.damage.get("physical") else {
+        return false;
+    };
     let range = damage.get_mut("physical").unwrap();
-    *range = (scale(range.0), scale(range.1));
+    *range = (scale(range.0, lo), scale(range.1, hi));
     item.damage == damage
-        && consistent_reload(item, base, speed)
+        && consistent_reload(item, base, speed, by_value)
         && item.critical_chance == Some((f64::from(crit) * critical / 100.).round() / 100.)
         && item.aps_hundredths == Some((1000. * speed / f64::from(ms)).round() as u32)
+}
+
+// Common fixed effects from PoB2 Data/ModRunes.lua, revision 3d6df1a6.
+// The clipboard can combine two runes in one line. Both damage endpoints
+// must be possible with the same pair of runes.
+fn rune_sockets(stat: &crate::Stat, slot: Slot, base: &Base) -> Option<usize> {
+    if stat.rolls.iter().any(|r| r.range.is_some()) {
+        return None;
+    }
+    let armour = slot.armour() || matches!(slot, Slot::Shield | Slot::Focus);
+    let caster = matches!(base.item_class.as_str(), "Wand" | "Staff");
+    let weapon = slot.attack_weapon();
+    let options: &[(u32, u32)] = match stat.template.as_str() {
+        "# to maximum Life" if armour => &[(30, 0), (60, 0), (75, 0), (90, 0)],
+        "# to maximum Mana" if armour => &[(20, 0), (30, 0), (40, 0), (50, 0)],
+        "# to maximum Mana" if caster => &[(45, 0), (60, 0), (75, 0), (90, 0)],
+        "# to Strength" | "# to Dexterity" | "# to Intelligence"
+            if weapon || armour || slot == Slot::Caster =>
+        {
+            &[(6, 0), (9, 0), (12, 0), (15, 0)]
+        }
+        "#% to Fire Resistance" | "#% to Lightning Resistance" | "#% to Cold Resistance"
+            if armour =>
+        {
+            &[(10, 0), (14, 0), (18, 0), (22, 0)]
+        }
+        "#% increased Mana Regeneration Rate" if armour => &[(12, 0), (15, 0), (18, 0), (21, 0)],
+        "#% increased Mana Regeneration Rate" if caster => &[(20, 0), (25, 0), (30, 0), (35, 0)],
+        "# to Stun and Ailment Threshold" if armour => &[(50, 0), (80, 0), (110, 0), (140, 0)],
+        "Regenerate #% of maximum Life per second" if armour => {
+            &[(35, 0), (40, 0), (45, 0), (50, 0)]
+        }
+        "#% increased Armour, Evasion and Energy Shield" if armour => {
+            &[(14, 0), (16, 0), (18, 0), (20, 0)]
+        }
+        "Gain # Life per enemy killed" if weapon => &[(15, 0), (25, 0), (35, 0), (45, 0)],
+        "Gain # Mana per enemy killed" if weapon => &[(10, 0), (20, 0), (30, 0), (40, 0)],
+        "#% increased Physical Damage" if weapon => &[(14, 0), (16, 0), (18, 0), (20, 0)],
+        "Leeches #% of Physical Damage as Life" | "Leeches #% of Physical Damage as Mana"
+            if weapon =>
+        {
+            &[(5, 0), (6, 0), (7, 0), (8, 0)]
+        }
+        "Adds # to # Fire Damage" if weapon => &[(4, 6), (7, 11), (13, 16), (17, 20)],
+        "Adds # to # Lightning Damage" if weapon => &[(1, 10), (1, 20), (1, 30), (1, 40)],
+        "Adds # to # Cold Damage" if weapon => &[(3, 5), (6, 10), (9, 15), (16, 20)],
+        "Adds # to # Physical Damage" if weapon => &[(3, 4), (6, 9), (9, 12)],
+        _ => return None,
+    };
+    let matches = |a, b| match stat.rolls.as_slice() {
+        [v] if stat.template.starts_with("Regenerate ") => v.value == f64::from(a) / 100.,
+        [v] => v.value == f64::from(a),
+        [lo, hi] => lo.value == f64::from(a) && hi.value == f64::from(b),
+        _ => false,
+    };
+    if options.iter().any(|&(a, b)| matches(a, b)) {
+        return Some(1);
+    }
+    options
+        .iter()
+        .any(|&(a, b)| options.iter().any(|&(c, d)| matches(a + c, b + d)))
+        .then_some(2)
 }
 
 pub fn inspect<'a>(
@@ -312,7 +430,7 @@ pub fn inspect<'a>(
     if item.unidentified {
         return Err(("protected.special", "Unidentified item"));
     }
-    if item.has_jewel_socket {
+    if item.has_jewel_socket && !rules.review_by_value {
         return Err(("protected.special", "Item has a jewel socket"));
     }
     let level = item
@@ -324,6 +442,26 @@ pub fn inspect<'a>(
     let bundled = Catalogue::bundled();
     if Some(base) != bundled.base(item) {
         return Err(CHANGED);
+    }
+    if item.critical_chance == Some(0.)
+        && (!rules.review_by_value || base.properties.critical_strike_chance != Some(0))
+    {
+        return Err((
+            "protected.incomplete",
+            "Unexpected zero critical hit chance",
+        ));
+    }
+    if rules.review_by_value {
+        let bejewelled = base
+            .implicits
+            .iter()
+            .any(|id| id == "SwordImplicitBejewelledDummyStat1");
+        if item.has_jewel_socket != bejewelled || item.has_jewel_socket && item.sockets != Some(1) {
+            return Err((
+                "protected.properties",
+                "Jewel sockets do not match the base",
+            ));
+        }
     }
     if base.unresolved_skills {
         return Err(("protected.skills", "Multiple or unresolved granted skills"));
@@ -399,9 +537,10 @@ pub fn inspect<'a>(
                 && rules.allow_moderate_secondary
         });
     let mut requires_attack_screen = false;
-    if item
-        .critical_chance
-        .is_some_and(|chance| chance > f64::from(max_critical))
+    if !rules.review_by_value
+        && item
+            .critical_chance
+            .is_some_and(|chance| chance > f64::from(max_critical))
         && !(attack.is_some_and(|a| a.allow_base_critical) && item.critical_chance == innate)
     {
         // A small local increase can cross the display ceiling on a high-crit
@@ -411,14 +550,7 @@ pub fn inspect<'a>(
             && raw <= f64::from(max_critical)
             && (actual * 100.).round() <= (raw * (100. + f64::from(s.max_critical_over_base_percent))).round())
         {
-            return Err((
-                if rules.review_by_value {
-                    "weapon.critical"
-                } else {
-                    "protected.properties"
-                },
-                "High critical hit chance",
-            ));
+            return Err(("protected.properties", "High critical hit chance"));
         }
         requires_attack_screen = true;
     }
@@ -428,6 +560,12 @@ pub fn inspect<'a>(
             return Err(special);
         }
         for id in &base.implicits {
+            if rules.review_by_value {
+                if data.modifiers.get(id) != bundled.modifiers.get(id) {
+                    return Err(CHANGED);
+                }
+                continue;
+            }
             match id.as_str() {
                 "BowImplicitMaximumQualityReducedRange1"
                 | "BowImplicitMarkLimit1"
@@ -443,21 +581,34 @@ pub fn inspect<'a>(
                 {
                     requires_attack_screen = true
                 }
-                _ if implicit_skill(id).is_some() => (),
+                _ if implicit_skill(id, false).is_some() => (),
                 _ => return Err(special),
             }
         }
     }
-    let mut implicits = base.implicits.iter();
-    let expected_skill = base.implicits.first().and_then(|id| implicit_skill(id));
+    let mut implicits = base.implicits.iter().filter(|id| {
+        // These effects have no clipboard line. The conversion is checked
+        // against the damage display; the trap effect is zero in RePoE.
+        !rules.review_by_value
+            || !(id.as_str() == "TrapImplicitAlliesGainLife1"
+                || conversion(id).is_some() && bundled.modifiers[*id].text.is_none())
+    });
+    let expected_skill = base
+        .implicits
+        .first()
+        .and_then(|id| implicit_skill(id, rules.review_by_value));
     if expected_skill.is_some() {
         let id = implicits.next().unwrap();
         if data.modifiers.get(id) != bundled.modifiers.get(id) {
             return Err(CHANGED);
         }
     }
-    if slot != Slot::Caster && item.granted_skill.as_deref() != expected_skill {
-        return Err(("protected.skills", "Granted skill needs review"));
+    let offhand = rules.review_by_value
+        && matches!(base.item_class.as_str(), "One Hand Sword" | "Dagger")
+        && expected_skill == Some("Parry")
+        && item.granted_skill.is_none();
+    if slot != Slot::Caster && !offhand && item.granted_skill.as_deref() != expected_skill {
+        return Err(("protected.skills", "Missing or unexpected granted skill"));
     }
     for (name, &rating) in &item.defences {
         let expected = match name.as_str() {
@@ -509,6 +660,19 @@ pub fn inspect<'a>(
         }
     }
     let mut groups = HashSet::new();
+    // Ordinary belts can display a rolled slot count in addition to the
+    // catalogue implicit. Fixed-slot belts already list it in the catalogue.
+    let mut rolled_slots = rules.review_by_value
+        && slot == Slot::Belt
+        && !base
+            .implicits
+            .iter()
+            .any(|id| id == "BeltImplicitCharmSlots1");
+    let mut sockets = if item.has_jewel_socket {
+        0
+    } else {
+        item.sockets.unwrap_or_default()
+    };
     for block in &item.modifiers {
         if block.tier.is_some_and(|tier| tier > 20)
             || block
@@ -518,25 +682,33 @@ pub fn inspect<'a>(
         {
             return Err(("protected.special", "Special modifier or unsupported tier"));
         }
-        if block
-            .stats
-            .iter()
-            .any(|s| s.template.contains("Level of") || s.template.contains("Levels of"))
+        if !rules.review_by_value
+            && block
+                .stats
+                .iter()
+                .any(|s| s.template.contains("Level of") || s.template.contains("Levels of"))
         {
-            return Err((
-                if rules.review_by_value {
-                    "general.skills"
-                } else {
-                    "protected.skills"
-                },
-                "Skill level modifier",
-            ));
+            return Err(("protected.skills", "Skill level modifier"));
         }
         if rules.review_by_value && !block.stats.iter().all(crate::Stat::valid_precision) {
             return Err(UNKNOWN);
         }
         match block.kind {
             Kind::Implicit => {
+                if rolled_slots
+                    && block.name.is_empty()
+                    && block.tier.is_none()
+                    && let [stat] = block.stats.as_slice()
+                    && let [roll] = stat.rolls.as_slice()
+                    && (roll.range == Some((1., 2.)) || roll.range.is_none() && roll.value == 1.)
+                    && matches!(
+                        (stat.template.as_str(), roll.value),
+                        ("Has # Charm Slot", 1.) | ("Has # Charm Slots", 2.)
+                    )
+                {
+                    rolled_slots = false;
+                    continue;
+                }
                 let id = implicits.next().ok_or(UNKNOWN)?;
                 let def = data.modifiers.get(id).ok_or(UNKNOWN)?;
                 if !block.name.is_empty()
@@ -545,8 +717,25 @@ pub fn inspect<'a>(
                         && !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
                     || Some(def) != bundled.modifiers.get(id)
                     || !def.matches(block)
+                    || rules.review_by_value && block.stats.iter().any(|stat| {
+                        stat.template == "Has # Sockets"
+                            && !matches!(stat.rolls.as_slice(), [n] if item.sockets == Some(n.value as usize))
+                    })
                 {
                     return Err(UNKNOWN);
+                }
+            }
+            Kind::Rune if rules.review_by_value => {
+                let invalid = (
+                    "protected.rune",
+                    "Unsupported rune or inconsistent socket count",
+                );
+                if !block.name.is_empty() || block.tier.is_some() {
+                    return Err(invalid);
+                }
+                for stat in &block.stats {
+                    let needed = rune_sockets(stat, slot, base).ok_or(invalid)?;
+                    sockets = sockets.checked_sub(needed).ok_or(invalid)?;
                 }
             }
             Kind::Rune => return Err(("protected.rune", "Socketed rune needs review")),
@@ -603,7 +792,7 @@ pub fn inspect<'a>(
     } else {
         None
     };
-    if rules.review_by_value && slot.attack_weapon() && !consistent_attack(item) {
+    if rules.review_by_value && slot.attack_weapon() && !verify_attack(item, true) {
         return Err((
             "protected.damage",
             "Cannot verify displayed weapon properties",
@@ -618,6 +807,22 @@ pub fn inspect<'a>(
         if !matches!(skill, Some((level, name)) if matches!(level.parse::<u8>(), Ok(1..=20)) && base.skill.as_deref() == Some(name))
         {
             return Err(("protected.skills", "Cannot verify the granted skill"));
+        }
+        if base.item_class == "Sceptre" {
+            // All ordinary sceptres in PoB2 Data/Bases/sceptre.lua have 100 base Spirit.
+            let bonus = item
+                .modifiers
+                .iter()
+                .flat_map(|m| &m.stats)
+                .filter(|s| s.template == "#% increased Spirit")
+                .map(|s| s.rolls[0].value as u32)
+                .sum::<u32>();
+            if item.spirit != Some(100 + bonus) {
+                return Err((
+                    "protected.properties",
+                    "Missing or inconsistent displayed Spirit",
+                ));
+            }
         }
     }
     Ok(Equipment {
