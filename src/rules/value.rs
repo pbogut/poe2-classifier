@@ -27,6 +27,9 @@ pub(super) fn desirable(slot: Slot, stat: &Stat) -> bool {
                 | "#% increased Cast Speed"
                 | "#% increased Critical Hit Chance for Spells"
                 | "#% increased Critical Spell Damage Bonus"
+                | "#% increased Spirit"
+                | "Allies in your Presence have #% increased Critical Hit Chance"
+                | "Allies in your Presence have #% increased Critical Damage Bonus"
         )
     {
         return true;
@@ -40,6 +43,10 @@ pub(super) fn desirable(slot: Slot, stat: &Stat) -> bool {
             "#% increased Attack Speed"
                 | "#% increased Damage with Bow Skills"
                 | "#% increased Critical Hit Chance for Attacks"
+                | "#% increased Critical Damage Bonus for Attack Damage"
+                | "#% increased Critical Hit Chance"
+                | "#% increased Critical Damage Bonus"
+                | "#% increased Spell Damage"
                 | "#% increased Cast Speed"
         ))
     {

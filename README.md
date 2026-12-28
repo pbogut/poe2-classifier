@@ -123,6 +123,7 @@ The classifier checks the base, class, affix counts, modifier eligibility, tiers
 - 90 life with 40% combined elemental resistance, or 75% combined elemental resistance. A T1 life prefix worth at least `exceptional_life` needs only 25% combined resistance.
 - At least 14% attack speed and an added attack damage roll averaging at least 15 on gloves, quivers, rings or amulets. A T1 added attack roll can qualify on its own. Lower added damage also qualifies with T1 item rarity and T1 or T2 attack speed.
 - 300 raw DPS on two-handed melee weapons and crossbows, or 220 on other attack weapons. Fast, high-critical weapons can qualify earlier.
+- A pair of T1 or T2 critical chance and critical damage rolls for attacks, spells, global damage or allies in your presence.
 - 15% cast speed with 30% more spell damage or 60% increased spell damage.
 
 For boots, the default review rules cover:

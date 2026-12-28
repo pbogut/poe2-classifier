@@ -447,6 +447,83 @@ Adds 6(4-6) to 9(8-11) Physical Damage to Attacks
 }
 
 #[test]
+fn critical_rolls_count_for_attacks_global_stats_and_allies() {
+    let quiver = r#"Item Class: Quivers
+Rarity: Rare
+Test Arrow
+Penetrating Quiver
+--------
+Item Level: 85
+{ Implicit Modifier }
++100% Surpassing chance to Pierce a target
+{ Prefix Modifier "Acute" (Tier: 6) }
+12(11-20)% increased Damage with Bow Skills
+{ Suffix Modifier "of Unmaking" (Tier: 1) }
+38(35-38)% increased Critical Hit Chance for Attacks
+{ Suffix Modifier "of Destruction" (Tier: 1) }
+39(35-39)% increased Critical Damage Bonus for Attack Damage"#;
+    let sceptre = r#"Item Class: Sceptres
+Rarity: Rare
+Test Call
+Rattling Sceptre
+--------
+Spirit: 120 (augmented)
+Item Level: 85
+Grants Skill: Level 17 Skeletal Warrior
+{ Prefix Modifier "Lord's" (Tier: 8) }
+20(20-26)% increased Spirit
+{ Suffix Modifier "of Unmaking" (Tier: 1) }
+Allies in your Presence have 38(35-38)% increased Critical Hit Chance
+{ Suffix Modifier "of Destruction" (Tier: 1) }
+Allies in your Presence have 39(35-39)% increased Critical Damage Bonus"#;
+    let amulet = r#"Item Class: Amulets
+Rarity: Rare
+Test Pendant
+Bloodstone Amulet
+--------
+Item Level: 85
+{ Implicit Modifier }
++30(30-40) to maximum Life
+{ Prefix Modifier "Beryl" (Tier: 13) }
++12(10-14) to maximum Mana
+{ Suffix Modifier "of Unmaking" (Tier: 1) }
+40(35-40)% increased Critical Hit Chance
+{ Suffix Modifier "of Destruction" (Tier: 1) }
+39(35-39)% increased Critical Damage Bonus"#;
+    for pair in [quiver, sceptre, amulet] {
+        let result = &classify(pair)[0];
+        assert_eq!(result.rule, "general.combination", "{result:?}");
+        let weaker = pair
+            .replace("of Destruction\" (Tier: 1)", "of Fury\" (Tier: 3)")
+            .replace("39(35-39)", "25(25-29)");
+        assert_eq!(classify(&weaker)[0].action, Action::Disenchant);
+    }
+    let modest = sceptre
+        .replace("of Unmaking\" (Tier: 1)", "of Ruin\" (Tier: 2)")
+        .replace("38(35-38)", "34(30-34)")
+        .replace("of Destruction\" (Tier: 1)", "of Fury\" (Tier: 3)")
+        .replace("39(35-39)", "25(25-29)");
+    assert_eq!(classify(&modest)[0].action, Action::Disenchant);
+    let spirit = modest
+        .replace("Lord's\" (Tier: 8)", "Prince's\" (Tier: 2)")
+        .replace("20(20-26)", "60(56-60)")
+        .replace("Spirit: 120", "Spirit: 160");
+    assert_eq!(classify(&spirit)[0].rule, "general.combination");
+    let caster = r#"Item Class: Amulets
+Rarity: Magic
+Incanter's Bloodstone Amulet of Prestidigitation
+--------
+Item Level: 85
+{ Implicit Modifier }
++30(30-40) to maximum Life
+{ Prefix Modifier "Incanter's" (Tier: 1) }
+48(42-48)% increased Spell Damage
+{ Suffix Modifier "of Prestidigitation" (Tier: 1) }
+24(21-24)% increased Cast Speed"#;
+    assert_eq!(classify(caster)[0].rule, "general.combination");
+}
+
+#[test]
 fn complementary_spell_critical_rolls_require_a_consistent_granted_skill() {
     let wand = r#"Item Class: Wands
 Rarity: Rare
