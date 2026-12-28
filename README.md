@@ -128,6 +128,8 @@ All-elemental resistance contributes to fire, cold and lightning. Chaos stays se
 
 The parser accepts `(unmet)` and `(augmented)` on attribute requirements and `Grants Skill:` with or without a level. An unmet requirement says something about the character who copied the item and has no effect on its recommendation. Unexpected skills and explicit skill level bonuses stay in review.
 
+Tower Shields, Crest Shields, Targes and Bucklers stay in `REVIEW`. The parser reads `Block chance: 26%` and `Block chance: 33% (augmented)` separately from the increased block prefix. The classifier checks the base's granted skill, defences and affixes. A T1 block prefix with life or elemental resistance gets `shield.combination`. The catalogue lacks base block chance, so the classifier reports the displayed percentage without recalculating it.
+
 The same screening rules apply across item levels. The parser accepts levels 1 through 100. The base and modifiers must be available at the item's level. For example, the level 13 Felt Cap in [levels.txt](tests/fixtures/levels.txt) has two T7 rolls and 103 evasion, matching 58 from the base plus 45 from the prefix.
 
 The [protected crafting bases](config/crafting-bases.txt) get `REVIEW` even with weak rolls. These names are a conservative selection of high-end bases, not a price list. To replace the list, set `crafting_bases = ["Freebooter Cap", "Warmonger Bow"]` under `[general]` in a custom rules file. Use exact catalogue names and include every base you want protected.
@@ -167,7 +169,7 @@ slot = "ring"
 minimum = { life = 1, fire_resistance = 1, lightning_resistance = 17 }
 ```
 
-See [the example profile](examples/profile.toml). Attack weapon slots are `bow`, `crossbow`, `mace`, `dagger`, `spear`, `sword`, `axe`, `claw`, `flail`, `quarterstaff`, `talisman` and `trap`. Other slots are `caster`, `quiver`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet`, `belt` and `charm`. Minimums accept positive numbers:
+See [the example profile](examples/profile.toml). Attack weapon slots are `bow`, `crossbow`, `mace`, `dagger`, `spear`, `sword`, `axe`, `claw`, `flail`, `quarterstaff`, `talisman` and `trap`. Other slots are `caster`, `quiver`, `shield`, `boots`, `helmet`, `gloves`, `body`, `ring`, `amulet`, `belt` and `charm`. Minimums accept positive numbers:
 
 - `life`, `mana`, `strength`, `dexterity`, `intelligence`
 - `fire_resistance`, `cold_resistance`, `lightning_resistance`, `elemental_resistance`, `chaos_resistance`

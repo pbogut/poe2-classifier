@@ -21,6 +21,7 @@ pub enum Slot {
     Trap,
     Caster,
     Quiver,
+    Shield,
     Boots,
     Helmet,
     Gloves,
@@ -48,6 +49,7 @@ impl Slot {
             "TrapTool" => Self::Trap,
             "Wand" | "Staff" | "Sceptre" => Self::Caster,
             "Quiver" => Self::Quiver,
+            "TowerShield" | "CrestShield" | "Targe" | "Buckler" => Self::Shield,
             "Boots" => Self::Boots,
             "Helmet" => Self::Helmet,
             "Gloves" => Self::Gloves,
@@ -132,7 +134,7 @@ pub fn defence_bonuses(item: &Item) -> Option<(u64, u64)> {
         let &actual = item.defences.get(name)?;
         let mut added = 0;
         let mut percent = 0;
-        // The weak-roll checks already require whole local defence bonuses.
+        // Shield inspection and armour disposal require whole local defence bonuses.
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
             if stat.template == flat {
                 added += stat.rolls[0].value as u64;
@@ -153,10 +155,13 @@ pub fn defence_bonuses(item: &Item) -> Option<(u64, u64)> {
 }
 
 // These implicits appear as a skill property instead of an implicit block.
-fn attack_skill(id: &str) -> Option<&'static str> {
+fn implicit_skill(id: &str) -> Option<&'static str> {
     match id {
         "SpearImplicitDisplaySpearThrow1" => Some("Spear Throw"),
-        "SwordImplicitDisplayOffHandParry1" | "DaggerImplicitGrantsOffHandParry1" => Some("Parry"),
+        "SwordImplicitDisplayOffHandParry1"
+        | "DaggerImplicitGrantsOffHandParry1"
+        | "BucklerImplicitDisplayParry1" => Some("Parry"),
+        "ShieldImplicitDisplayRaiseShield1" => Some("Raise Shield"),
         "TrapImplicitDisplayShrapnelTrap1" => Some("Shrapnel Trap"),
         _ => None,
     }
@@ -319,6 +324,9 @@ pub fn inspect<'a>(
     {
         return Err(("protected.special", "Exceptional quality or sockets"));
     }
+    if item.block_chance.is_some() != (slot == Slot::Shield) {
+        return Err(("protected.properties", "Missing or unexpected block chance"));
+    }
     if !slot.attack_weapon()
         && (!item.damage.is_empty()
             || item.aps_hundredths.is_some()
@@ -346,7 +354,7 @@ pub fn inspect<'a>(
         && (base.skill.is_some()
             || !base.tags.iter().any(|t| t == "weapon")
             || base.implicits.iter().any(|id| {
-                attack_skill(id).is_none()
+                implicit_skill(id).is_none()
                     && !matches!(
                         id.as_str(),
                         "BowImplicitMaximumQualityReducedRange1"
@@ -362,7 +370,7 @@ pub fn inspect<'a>(
         return Err(("protected.implicit", "Special weapon base or implicit"));
     }
     let mut implicits = base.implicits.iter();
-    let expected_skill = base.implicits.first().and_then(|id| attack_skill(id));
+    let expected_skill = base.implicits.first().and_then(|id| implicit_skill(id));
     if expected_skill.is_some() {
         let id = implicits.next().unwrap();
         if data.modifiers.get(id) != bundled.modifiers.get(id) {
@@ -447,6 +455,11 @@ pub fn inspect<'a>(
             }
             Kind::Rune => return Err(("protected.rune", "Socketed rune needs review")),
             Kind::Prefix | Kind::Suffix => {
+                if slot == Slot::Shield
+                    && !block.stats.iter().all(crate::Stat::valid_disposal_rolls)
+                {
+                    return Err(UNKNOWN);
+                }
                 let (id, def) = data.affix(block, base, level).ok_or(UNKNOWN)?;
                 if block.tier != bundled.tier(id, base) || block.tier != data.tier(id, base) {
                     return Err(("protected.tier", "Unverified or inconsistent modifier tier"));
@@ -478,6 +491,12 @@ pub fn inspect<'a>(
     }
     if implicits.next().is_some() {
         return Err(("protected.implicit", "Missing base implicit"));
+    }
+    if slot == Slot::Shield && defence_bonuses(item).is_none() {
+        return Err((
+            "protected.properties",
+            "Missing or inconsistent displayed defences",
+        ));
     }
     Ok(Equipment {
         slot,

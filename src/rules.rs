@@ -192,6 +192,36 @@ fn desirable(slot: Slot, stat: &Stat) -> bool {
         || s.contains("Spirit")
 }
 
+fn shield(item: &Item, gear: &Equipment, t: &Totals, block: u8) -> Decision {
+    use Metric::*;
+    let top_block = item.modifiers.iter().any(|m| {
+        m.kind == Kind::Prefix
+            && m.tier == Some(1)
+            && m.stats
+                .iter()
+                .any(|s| s.template == "#% increased Block chance")
+    });
+    let mut support = [Life, FireResistance, ColdResistance, LightningResistance]
+        .into_iter()
+        .filter(|&key| t.get(key) > 0.)
+        .peekable();
+    if top_block && support.peek().is_some() {
+        let support = t.describe(support);
+        return Decision::review(
+            "shield.combination",
+            format!(
+                "{block}% block (T1 increased block chance), {support}, open prefixes: {}, open suffixes: {}",
+                gear.open_prefixes, gear.open_suffixes
+            ),
+        );
+    }
+    // The catalogue has no base block chance to verify the displayed total.
+    Decision::review(
+        "protected.shield",
+        format!("Shield with {block}% block chance"),
+    )
+}
+
 fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Decision> {
     if let Some(base) = &item.base
         && r.crafting_bases.contains(base)
@@ -200,6 +230,9 @@ fn general(item: &Item, gear: &Equipment, t: &Totals, r: &General) -> Option<Dec
             "general.crafting_base",
             format!("{base} is on the protected crafting base list"),
         ));
+    }
+    if let Some(block) = item.block_chance {
+        return Some(shield(item, gear, t, block));
     }
     let rolls = item
         .modifiers

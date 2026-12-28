@@ -16,6 +16,7 @@ pub struct Item {
     pub aps_hundredths: Option<u32>,
     pub reload_hundredths: Option<u32>,
     pub critical_chance: Option<f64>,
+    pub block_chance: Option<u8>,
     pub granted_skill: Option<String>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
@@ -122,6 +123,18 @@ impl Item {
                     return None;
                 }
                 self.critical_chance = Some(n);
+            }
+            "Block chance" => {
+                let percent = value.strip_suffix('%')?;
+                if !percent.bytes().all(|c| c.is_ascii_digit()) {
+                    return None;
+                }
+                self.block_chance = Some(
+                    percent
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|n| (1..=100).contains(n))?,
+                );
             }
             "Grants Skill" => {
                 let name = if let Some(rest) = value.strip_prefix("Level ") {

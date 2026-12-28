@@ -262,6 +262,8 @@ impl Catalogue {
         let class = match base.item_class.as_str() {
             "Boots" | "Gloves" => base.item_class.clone(),
             "Body Armour" => "Body Armours".to_owned(),
+            "TowerShield" => "Tower Shields".to_owned(),
+            "CrestShield" => "Crest Shields".to_owned(),
             "Warstaff" => "Quarterstaves".to_owned(),
             "Staff" => "Staves".to_owned(),
             "UtilityFlask" => "Charms".to_owned(),
