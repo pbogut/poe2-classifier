@@ -1,4 +1,4 @@
-use poe2_classifier::{Kind, Roll, parse};
+use poe2_classifier::{Action, Kind, Roll, classify, parse};
 
 const REAL: &str = include_str!("fixtures/real.txt");
 
@@ -96,6 +96,85 @@ Item Level: 67
     assert_eq!(item.modifiers[1].stats[1].rolls[0].value, -2.5);
     assert_eq!(item.sockets, Some(2));
     assert_eq!(item.quality, Some(10));
+}
+
+#[test]
+fn inline_runes_preserve_rolls_and_never_count_as_affixes() {
+    let bow = REAL.split("\n\n").next().unwrap();
+    let input = bow.replace(
+        "Item Level: 65",
+        "Sockets: S S\n--------\nItem Level: 65\n--------\n+18% to Fire Resistance (rune)\nRegenerate 0.45% of maximum Life per second (rune)",
+    );
+    let item = &parse(&input)[0];
+    assert_eq!(item.issue, None);
+    assert_eq!(item.count(Kind::Rune), 2);
+    assert_eq!(item.count(Kind::Prefix), 1);
+    assert_eq!(item.count(Kind::Suffix), 1);
+    assert_eq!(item.modifiers[0].stats[0].template, "#% to Fire Resistance");
+    assert_eq!(item.modifiers[1].stats[0].rolls[0].value, 0.45);
+    let result = &classify(&input)[0];
+    assert_eq!(result.rule, "protected.rune");
+    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.stats.open_prefixes, None);
+    let bad = input.replace("+18%", "+18(1-10)%");
+    assert_eq!(classify(&bad)[0].rule, "protected.incomplete");
+
+    let trailing = format!("{bow}\n--------\n\nGain 35 Life per enemy killed (rune)");
+    assert_eq!(classify(&trailing)[0].rule, "protected.rune");
+}
+
+#[test]
+fn bow_requirement_is_a_quiver_footer_only() {
+    let footer = "Can only be equipped if you are wielding a Bow.";
+    let quiver = format!(
+        "Item Class: Quivers
+Rarity: Magic
+Discharging Toxic Quiver
+--------
+Requires: Level 52
+--------
+Item Level: 68
+--------
+{{ Implicit Modifier — Damage, Ailment }}
+25(15-25)% increased Magnitude of Poison you inflict
+--------
+{{ Prefix Modifier \"Discharging\" (Tier: 1) — Damage, Elemental, Lightning, Attack }}
+Adds 1(1-3) to 54(48-59) Lightning damage to Attacks
+--------
+{footer}"
+    );
+    let result = &classify(&quiver)[0];
+    assert_eq!(result.rule, "review.unmatched");
+    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.stats.open_suffixes, Some(1));
+    let wrong = quiver.replace("a Bow.", "a Spear.");
+    assert_eq!(classify(&wrong)[0].rule, "protected.incomplete");
+    let bow = REAL.split("\n\n").next().unwrap();
+    let wrong = format!("{bow}\n--------\n\n{footer}");
+    assert_eq!(classify(&wrong)[0].rule, "protected.incomplete");
+}
+
+#[test]
+fn missing_affix_headers_request_an_advanced_copy() {
+    let input = "Item Class: Gloves\nRarity: Rare\nWeak Grip\nHardened Bracers\n--------\nItem Level: 70\n--------\n+8 to maximum Life";
+    let result = &classify(input)[0];
+    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.rule, "protected.incomplete");
+    assert!(result.reasons[0].contains("recopy with advanced modifier descriptions"));
+    assert!(result.reasons[0].contains("line 8: \"+8 to maximum Life\""));
+    assert_eq!(result.stats.open_prefixes, None);
+
+    let charm = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .next()
+        .unwrap()
+        .replace(
+            "{ Prefix Modifier \"Clinician's\" (Tier: 2) — Charm }\n",
+            "",
+        );
+    let result = &classify(&charm)[0];
+    assert_eq!(result.rule, "protected.incomplete");
+    assert!(result.reasons[0].contains("recopy with advanced modifier descriptions"));
 }
 
 #[test]

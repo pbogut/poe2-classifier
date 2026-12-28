@@ -1,6 +1,8 @@
 use crate::{Kind, Modifier, Stat};
 use std::collections::{BTreeMap, HashSet};
 
+const QUIVER_FOOTER: &str = "Can only be equipped if you are wielding a Bow.";
+
 #[derive(Debug, Default)]
 pub struct Item {
     /// Original lines consumed for this item, excluding surrounding prose.
@@ -199,6 +201,20 @@ impl Item {
                     }
                     None => "Invalid modifier roll or range",
                 }
+            } else if let Some(effect) = text.strip_suffix(" (rune)") {
+                if let Some(stat) = Stat::parse(effect) {
+                    self.modifiers.push(Modifier {
+                        kind: Kind::Rune,
+                        name: String::new(),
+                        tier: None,
+                        tags: vec![],
+                        stats: vec![stat],
+                    });
+                    continue;
+                }
+                "Invalid rune roll or range"
+            } else if matches!(self.class.as_str(), "Quivers" | "Quiver") && text == QUIVER_FOOTER {
+                continue;
             } else if let Some((key, value)) = text.split_once(": ") {
                 if !seen.insert(key) {
                     "Duplicate item property"
@@ -207,10 +223,11 @@ impl Item {
                 } else {
                     continue;
                 }
+            } else if self.class == "Charms" && self.charm.read(text).is_some() {
+                continue;
+            } else if crate::catalogue::looks_like_stat(text) {
+                "Missing modifier header (recopy with advanced modifier descriptions)"
             } else if self.class == "Charms" {
-                if self.charm.read(text).is_some() {
-                    continue;
-                }
                 "Invalid or unsupported charm property"
             } else {
                 "Unrecognised item line"
@@ -314,6 +331,8 @@ fn parse_one(raw: &[&str], offset: usize) -> Item {
                 || s.starts_with(['+', '-'])
                 || s.starts_with(|c: char| c.is_ascii_digit())
                 || s.starts_with("Adds ")
+                || s.ends_with(" (rune)")
+                || *s == QUIVER_FOOTER
                 || (class == "Charms" && crate::charm::property_line(s))
                 || s.contains('%')
                 || (s.contains(':') && !s.starts_with("Note:"))

@@ -377,7 +377,7 @@ fn source_stat(line: &str) -> Option<Stat> {
 }
 
 // A copied stat can survive even if the line with its affix name is missing.
-// Only consulted for possible trailing prose, never for eligibility.
+// Used for trailing prose and diagnostics, never for eligibility.
 pub(crate) fn looks_like_stat(line: &str) -> bool {
     static TEMPLATES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
         Catalogue::bundled()
