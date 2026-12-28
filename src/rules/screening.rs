@@ -1,6 +1,7 @@
 //! Additional checks for otherwise unmatched, verified equipment.
 use super::{Decision, Disposal, Equipment, Metric, Slot, Totals, defence_bonuses, disposal};
-use crate::config::MagicLimits;
+use crate::config::{AttackScreen, MagicLimits};
+use crate::equipment::{base_dps, consistent_attack};
 use crate::{Catalogue, Item, Kind, Modifier, Stat};
 
 fn affixes(item: &Item) -> impl Iterator<Item = &Modifier> {
@@ -110,10 +111,117 @@ fn magic(
     ))
 }
 
+fn attack(
+    item: &Item,
+    gear: &Equipment,
+    t: &Totals,
+    r: &Disposal,
+    s: &AttackScreen,
+) -> Option<Decision> {
+    r.attack.as_ref()?;
+    let base = Catalogue::bundled().base(item)?;
+    if gear.slot == Slot::Crossbow && item.reload_hundredths.is_none()
+        || base.implicits.iter().any(|id| {
+            matches!(
+                id.as_str(),
+                "BowImplicitMarkLimit1"
+                    | "QuarterstaffImplicitCurseLimit1"
+                    | "CrossbowImplicitMergingDoubleProjectiles1"
+            )
+        })
+    {
+        return None;
+    }
+    let base_dps = base_dps(base)?;
+    let class_limit = super::attack_limit(item, gear.slot, r)?;
+    let ceiling = (base_dps * f64::from(s.max_base_dps_percent))
+        .min(f64::from(class_limit) * f64::from(s.max_class_limit_percent))
+        / 100.;
+    let dps = item.dps()?;
+    let physical = t.get(Metric::PhysicalPercent);
+    if dps > ceiling || physical > 100. || !consistent_attack(item) {
+        return None;
+    }
+
+    // Keep stacked damage prefixes, fast weapons, exceptional single rolls,
+    // and effects such as elemental scaling that raw DPS doesn't capture.
+    let mut added_hit = false;
+    let mut good_rolls = 0;
+    let mut used_secondary = false;
+    for block in affixes(item) {
+        let tier = block.tier?;
+        let mut offensive = false;
+        let mut secondary = false;
+        for stat in &block.stats {
+            match stat.template.as_str() {
+                "Adds # to # Physical Damage" if physical > 0. => return None,
+                "Adds # to # Physical Damage"
+                | "Adds # to # Fire Damage"
+                | "Adds # to # Cold Damage"
+                | "Adds # to # Lightning Damage" => {
+                    if added_hit || !stat.valid_disposal_rolls() {
+                        return None;
+                    }
+                    added_hit = true;
+                    offensive = true;
+                }
+                "#% increased Physical Damage" if within(stat, 100) => offensive = true,
+                "#% increased Critical Hit Chance"
+                    if within(stat, s.max_local_critical_percent) =>
+                {
+                    offensive = true
+                }
+                "#% increased Critical Hit Chance"
+                | "#% increased Attack Speed"
+                | "#% increased Elemental Damage with Attacks"
+                | "#% to Critical Damage Bonus" => return None,
+                "# to Accuracy Rating" if within(stat, 60) => (),
+                "Grants # Life per Enemy Hit" if within(stat, 5) => (),
+                "Causes #% increased Stun Buildup" if tier >= 3 && within(stat, 60) => (),
+                _ => match super::strength(stat, tier, gear.slot, r, false) {
+                    super::Strength::Weak => (),
+                    super::Strength::Secondary => secondary = true,
+                    super::Strength::Protected => return None,
+                },
+            }
+        }
+        if secondary && used_secondary {
+            return None;
+        }
+        used_secondary |= secondary;
+        if offensive && tier <= 3 {
+            good_rolls += 1;
+            if tier <= 2 || good_rolls > 1 {
+                return None;
+            }
+        }
+    }
+    Some(disposal(
+        item,
+        gear,
+        r,
+        "weapon.relative_dps",
+        format!(
+            "{dps:.2} raw DPS vs {base_dps:.2} base, no speed or exceptional damage, {} open prefixes, {} open suffixes",
+            gear.open_prefixes, gear.open_suffixes
+        ),
+    ))
+}
+
 pub(super) fn weak(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     let s = r.screening_for(item)?;
-    if !r.allow_utility_rolls || !r.allow_moderate_secondary {
+    if !matches!(item.rarity.as_str(), "Magic" | "Rare")
+        || !r.allow_utility_rolls
+        || !r.allow_moderate_secondary
+        || item.rarity == "Rare" && gear.open_prefixes + gear.open_suffixes > 2
+    {
         return None;
+    }
+    if gear.slot.attack_weapon() {
+        if gear.open_prefixes > 0 && gear.open_suffixes > 0 {
+            return None;
+        }
+        return attack(item, gear, t, r, s.attack.as_ref()?);
     }
     if item.rarity == "Magic" {
         return magic(item, gear, t, r, s.magic.as_ref()?);

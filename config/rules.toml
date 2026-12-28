@@ -85,3 +85,10 @@ max_stun_threshold = 250
 max_critical_damage = 20
 max_projectile_speed = 30
 max_quiver_critical_chance = 15
+
+# No attack speed, exceptional damage rolls or special scaling.
+[disposal.screening.attack]
+max_base_dps_percent = 200
+max_class_limit_percent = 150
+max_local_critical_percent = 35
+max_critical_over_base_percent = 15

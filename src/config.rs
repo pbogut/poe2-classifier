@@ -82,6 +82,16 @@ pub(crate) struct Screening {
     pub max_item_level: u8,
     pub salvage_normal: bool,
     pub magic: Option<MagicLimits>,
+    pub attack: Option<AttackScreen>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AttackScreen {
+    pub max_base_dps_percent: u16,
+    pub max_class_limit_percent: u16,
+    pub max_local_critical_percent: u16,
+    pub max_critical_over_base_percent: u16,
 }
 
 #[derive(Deserialize)]

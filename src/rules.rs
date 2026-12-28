@@ -558,6 +558,9 @@ pub(crate) fn review_category(item: &Item, gear: &Equipment, r: &Disposal) -> Op
 
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
+    if gear.requires_attack_screen {
+        return None;
+    }
     if item.rarity == "Normal" {
         // Inspection requires salvage material, no implicits and no modifiers.
         match gear.slot {

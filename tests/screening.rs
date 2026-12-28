@@ -208,3 +208,186 @@ Item Level: 66
         "profile.match"
     );
 }
+
+#[test]
+fn relative_dps_requires_both_limits_and_no_attack_speed() {
+    let bow = r#"Item Class: Bows
+Rarity: Magic
+Glaciated Ironwood Shortbow
+--------
+Physical Damage: 41-76
+Cold Damage: 36-54 (cold)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.25
+Item Level: 68
+{ Prefix Modifier "Glaciated" (Tier: 4) }
+Adds 36(31-38) to 54(47-59) Cold Damage"#;
+    let result = &classify(bow)[0];
+    assert_eq!(result.stats.dps, Some(129.375));
+    assert_eq!(result.rule, "weapon.relative_dps");
+    assert_eq!(result.action, Action::Vendor);
+    for (setting, old, below, above) in [
+        ("max_base_dps_percent", 200, 176, 177),
+        ("max_class_limit_percent", 150, 129, 130),
+    ] {
+        let changed = |value| {
+            DEFAULTS.replace(
+                &format!("{setting} = {old}"),
+                &format!("{setting} = {value}"),
+            )
+        };
+        assert_eq!(action(bow, &changed(below)), Action::Review);
+        assert_eq!(action(bow, &changed(above)), Action::Vendor);
+    }
+    let quick = format!(
+        "{}\n{{ Suffix Modifier \"of Skill\" (Tier: 5) }}\n6(5-7)% increased Attack Speed",
+        bow.replace("Shortbow", "Shortbow of Skill")
+            .replace("1.25", "1.33")
+    );
+    assert_eq!(classify(&quick)[0].rule, "review.unmatched");
+    for text in [
+        bow.replace("36-54", "36-55"),
+        bow.replace("36(", "36.5("),
+        bow.replace("68", "71"),
+    ] {
+        assert_eq!(classify(&text)[0].action, Action::Review);
+    }
+    let profile = Profile::parse("[[review]]\nslot='bow'\nminimum={dps=120}").unwrap();
+    assert_eq!(
+        classify_using(bow, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
+        "profile.match"
+    );
+}
+
+#[test]
+fn small_local_critical_bonuses_need_a_verified_base_and_a_full_affix_side() {
+    let weapon = r#"Item Class: Talismans
+Rarity: Rare
+Test Emblem
+Condemned Talisman
+--------
+Physical Damage: 79-133
+Critical Hit Chance: 10.08%
+Attacks per Second: 1.15
+Item Level: 66
+{ Implicit Modifier }
+16(10-20)% increased Effect of your Mark Skills
+{ Prefix Modifier "Reaver's" (Tier: 6) }
+25(25-34)% increased Physical Damage
++56(47-72) to Accuracy Rating
+{ Suffix Modifier "of the Arid" (Tier: 3) }
+Leeches 6.21(6-6.9)% of Physical Damage as Mana
+{ Suffix Modifier "of Menace" (Tier: 6) }
+12(10-16)% increased Critical Hit Chance
+{ Suffix Modifier "of Nourishment" (Tier: 1) }
+Grants 5 Life per Enemy Hit"#;
+    assert_eq!(classify(weapon)[0].rule, "weapon.relative_dps");
+    let boundary = weapon
+        .replace("12(10-16)", "13(10-16)")
+        .replace("10.08%", "10.17%");
+    assert_eq!(
+        action(
+            &boundary,
+            &DEFAULTS.replace(
+                "max_critical_over_base_percent = 15",
+                "max_critical_over_base_percent = 13"
+            )
+        ),
+        Action::Disenchant
+    );
+    let open = weapon
+        .replace(
+            "Suffix Modifier \"of Nourishment\" (Tier: 1)",
+            "Prefix Modifier \"Steady\" (Tier: 4)",
+        )
+        .replace(
+            "Grants 5 Life per Enemy Hit",
+            "+180(168-236) to Accuracy Rating",
+        );
+    assert_eq!(classify(&open)[0].rule, "review.unmatched");
+    for rules in [
+        DEFAULTS.replace(
+            "max_local_critical_percent = 35",
+            "max_local_critical_percent = 11",
+        ),
+        DEFAULTS.replace(
+            "max_critical_over_base_percent = 15",
+            "max_critical_over_base_percent = 11",
+        ),
+        DEFAULTS.replace("allow_base_critical = true", "allow_base_critical = false"),
+        DEFAULTS.replace("allow_utility_rolls = true", "allow_utility_rolls = false"),
+        DEFAULTS
+            .split("[disposal.screening.attack]")
+            .next()
+            .unwrap()
+            .into(),
+    ] {
+        assert_eq!(action(weapon, &rules), Action::Review);
+    }
+    for text in [
+        weapon.replace("10.08%", "10.09%"),
+        weapon.replace("Mark Skills", "Curse Skills"),
+        weapon.replace("79-133", "79-134"),
+        weapon
+            .replace("12(10-16)", "16(10-16)")
+            .replace("10.08%", "10.44%"),
+    ] {
+        assert_eq!(classify(&text)[0].action, Action::Review);
+    }
+}
+
+#[test]
+fn converted_base_damage_is_truncated_before_the_dps_comparison() {
+    let dagger = r#"Item Class: Daggers
+Rarity: Magic
+Arcing Charged Dirk
+--------
+Physical Damage: 9-49
+Lightning Damage: 6-103 (lightning)
+Critical Hit Chance: 15.00%
+Attacks per Second: 1.70
+Item Level: 69
+{ Implicit Modifier }
+Impales inflicted with this Weapon are Electrified
+{ Prefix Modifier "Arcing" (Tier: 5) }
+Adds 3(1-4) to 82(63-82) Lightning Damage"#;
+    assert_eq!(classify(dagger)[0].stats.dps, Some(141.95));
+    assert_eq!(classify(dagger)[0].rule, "review.unmatched");
+    let lower = dagger.replace("6-103", "6-99").replace("82(", "78(");
+    assert_eq!(classify(&lower)[0].rule, "weapon.relative_dps");
+}
+
+#[test]
+fn relative_dps_keeps_high_accuracy_and_multiple_moderate_affixes() {
+    let spear = r#"Item Class: Spears
+Rarity: Magic
+Ranger's Orichalcum Spear
+--------
+Physical Damage: 46-62
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+Item Level: 68
+Grants Skill: Spear Throw
+{ Prefix Modifier "Ranger's" (Tier: 2) }
++350(347-450) to Accuracy Rating"#;
+    let weapon = r#"Item Class: Talismans
+Rarity: Rare
+Test Hope
+Wingbeat Talisman
+--------
+Physical Damage: 76-136
+Critical Hit Chance: 7.00%
+Attacks per Second: 1.25
+Item Level: 67
+{ Prefix Modifier "Razor-sharp" (Tier: 3) }
+Adds 26(21-32) to 43(36-54) Physical Damage
+{ Suffix Modifier "of Infusion" (Tier: 6) }
+Gain 6(6-9) Mana per enemy killed
+{ Suffix Modifier "of the Goliath" (Tier: 3) }
++25(25-27) to Strength
+{ Suffix Modifier "of the Philosopher" (Tier: 4) }
++22(21-24) to Intelligence"#;
+    for text in [spear, weapon] {
+        assert_eq!(classify(text)[0].rule, "review.unmatched");
+    }
+}

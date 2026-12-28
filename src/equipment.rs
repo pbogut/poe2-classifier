@@ -90,6 +90,7 @@ pub struct Equipment {
     pub slot: Slot,
     pub open_prefixes: usize,
     pub open_suffixes: usize,
+    pub requires_attack_screen: bool,
 }
 
 pub type Protection<'a> = (&'static str, &'a str);
@@ -189,6 +190,14 @@ fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
         (lo * physical / 100, hi * physical / 100),
     );
     Some(damage)
+}
+
+pub fn base_dps(base: &Base) -> Option<f64> {
+    let damage: f64 = base_damage(base)?
+        .values()
+        .map(|&(min, max)| f64::from(min) + f64::from(max))
+        .sum();
+    Some(damage * 500. / f64::from(base.properties.attack_time?))
 }
 
 // RePoE omits reload times. Base hundredths from PoB2 Data/Bases/crossbow.lua.
@@ -362,31 +371,58 @@ pub fn inspect<'a>(
         .properties
         .critical_strike_chance
         .map(|n| f64::from(n) / 100.);
+    let screen = rules
+        .screening_for(item)
+        .and_then(|s| s.attack.as_ref())
+        .filter(|_| {
+            !normal
+                && slot.attack_weapon()
+                && attack.is_some()
+                && rules.allow_utility_rolls
+                && rules.allow_moderate_secondary
+        });
+    let mut requires_attack_screen = false;
     if item
         .critical_chance
         .is_some_and(|chance| chance > f64::from(max_critical))
         && !(attack.is_some_and(|a| a.allow_base_critical) && item.critical_chance == innate)
     {
-        return Err(("protected.properties", "High critical hit chance"));
+        // A small local increase can cross the display ceiling on a high-crit
+        // base. Only the relative DPS check may accept it, after recalculation.
+        if !matches!((screen, innate, item.critical_chance), (Some(s), Some(raw), Some(actual))
+            if attack.is_some_and(|a| a.allow_base_critical)
+            && raw <= f64::from(max_critical)
+            && (actual * 100.).round() <= (raw * (100. + f64::from(s.max_critical_over_base_percent))).round())
+        {
+            return Err(("protected.properties", "High critical hit chance"));
+        }
+        requires_attack_screen = true;
     }
-    if slot.attack_weapon()
-        && (base.skill.is_some()
-            || !base.tags.iter().any(|t| t == "weapon")
-            || base.implicits.iter().any(|id| {
-                implicit_skill(id).is_none()
-                    && !matches!(
-                        id.as_str(),
-                        "BowImplicitMaximumQualityReducedRange1"
-                            | "BowImplicitMarkLimit1"
-                            | "BowImplicitRepeatChance1"
-                            | "QuarterstaffImplicitCurseLimit1"
-                            | "CrossbowImplicitMergingDoubleProjectiles1"
-                            | "CrossbowImplicitAimedShot1"
-                            | DIRK
-                    )
-            }))
-    {
-        return Err(("protected.implicit", "Special weapon base or implicit"));
+    if slot.attack_weapon() {
+        let special = ("protected.implicit", "Special weapon base or implicit");
+        if base.skill.is_some() || !base.tags.iter().any(|t| t == "weapon") {
+            return Err(special);
+        }
+        for id in &base.implicits {
+            match id.as_str() {
+                "BowImplicitMaximumQualityReducedRange1"
+                | "BowImplicitMarkLimit1"
+                | "BowImplicitRepeatChance1"
+                | "QuarterstaffImplicitCurseLimit1"
+                | "CrossbowImplicitMergingDoubleProjectiles1"
+                | "CrossbowImplicitAimedShot1"
+                | DIRK => (),
+                "DaggerImplicitExtractAdditionalImpale1"
+                | "SwordImplicitPurifyEnemyCorpses1"
+                | "TalismanImplicitMarkEffect1"
+                    if screen.is_some() =>
+                {
+                    requires_attack_screen = true
+                }
+                _ if implicit_skill(id).is_some() => (),
+                _ => return Err(special),
+            }
+        }
     }
     let mut implicits = base.implicits.iter();
     let expected_skill = base.implicits.first().and_then(|id| implicit_skill(id));
@@ -527,5 +563,6 @@ pub fn inspect<'a>(
         slot,
         open_prefixes: limit - prefixes,
         open_suffixes: limit - suffixes,
+        requires_attack_screen,
     })
 }
