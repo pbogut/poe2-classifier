@@ -1,7 +1,7 @@
-use crate::state;
+use crate::{feedback, feedback::Review, state};
 use poe2_classifier::{Action, Catalogue, Classification, Item, Profile, Rules, classify_using};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -171,6 +171,15 @@ pub fn replay(
     let mut before = 0usize;
     let mut after = 0usize;
     let mut left_review = 0usize;
+    let feedback = feedback::effective()?;
+    let mut counted = HashSet::new();
+    let mut unnecessary = 0;
+    let mut avoided = 0;
+    let mut justified = 0;
+    let mut uncertain = 0;
+    let mut unassessed = 0;
+    let mut valuable = 0;
+    let mut missed = 0;
     selection.for_each(|number, saved| {
         let results = classify_using(&saved.text, catalogue, rules, profile);
         let [current] = results.as_slice() else {
@@ -180,6 +189,33 @@ pub fn replay(
         total += 1;
         before += usize::from(saved.action == Action::Review);
         after += usize::from(current.action == Action::Review);
+        // Keep the action totals per occurrence, but count feedback once per ID.
+        let entry = saved.id.as_ref().and_then(|id| feedback.get_key_value(id));
+        let first = entry.is_none_or(|(id, _)| counted.insert(id));
+        let label = entry.map(|(_, assessment)| assessment);
+        let discard = current.action != Action::Review;
+        if first && label.is_some_and(feedback::Assessment::valuable) {
+            valuable += 1;
+            if discard {
+                missed += 1;
+                writeln!(
+                    out,
+                    "WARNING: #{number} · {} · valuable item marked {}",
+                    saved.name, current.action
+                )?;
+            }
+        }
+        if first && saved.action == Action::Review {
+            match label.and_then(|a| a.review) {
+                Some(Review::Unnecessary) => {
+                    unnecessary += 1;
+                    avoided += usize::from(discard);
+                }
+                Some(Review::Justified) => justified += usize::from(discard),
+                Some(Review::Uncertain) => uncertain += usize::from(discard),
+                None => unassessed += usize::from(discard),
+            }
+        }
         if current.action != saved.action {
             changed += 1;
             left_review += usize::from(saved.action == Action::Review);
@@ -208,5 +244,13 @@ pub fn replay(
     writeln!(out, "Replayed: {total}")?;
     writeln!(out, "Changed actions: {changed}")?;
     writeln!(out, "REVIEW: {before} -> {after}")?;
-    writeln!(out, "Left REVIEW: {left_review}")
+    writeln!(out, "Left REVIEW: {left_review}")?;
+    writeln!(out, "Unnecessary reviews avoided: {avoided}/{unnecessary}")?;
+    writeln!(out, "Justified reviews removed: {justified}")?;
+    writeln!(out, "Uncertain reviews removed: {uncertain}")?;
+    writeln!(out, "Reviews removed without assessment: {unassessed}")?;
+    writeln!(
+        out,
+        "Valuable items marked for disposal: {missed}/{valuable}"
+    )
 }

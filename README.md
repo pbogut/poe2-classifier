@@ -68,7 +68,9 @@ poe2-classifier replay --since 7d --rule review.unmatched --rules my-rules.toml 
 
 Replay compares the logged decisions with the current classifier and catalogue. It prints each changed action with the item and both explanations, then shows the review count before and after. `--rule` filters by the original rule. Replay never appends to history or changes your settings.
 
-The defaults are bundled rules and no profile. Pass your usual `--profile` if you want to keep those checks. Saved paths are labels only. Replay never loads a file named in the log. Check the items leaving `REVIEW` before adopting new thresholds. Fewer reviews alone cannot tell you whether the new decisions are correct.
+The defaults are bundled rules and no profile. Pass your usual `--profile` if you want to keep those checks. Saved paths are labels only. Replay never loads a file named in the log.
+
+Replay uses the corrected verdicts from `feedback-stats`. It counts original reviews avoided by assessment, grouping missing feedback and missing assessments together. It also warns about every valuable item now marked for disposal, including unchanged recommendations. The two fractions use the selected unnecessary reviews and the selected valuable items respectively. Check the items leaving `REVIEW`, especially those without feedback.
 
 ## Recording feedback
 

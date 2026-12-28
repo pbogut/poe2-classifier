@@ -19,7 +19,7 @@ enum Verdict {
 
 #[derive(Clone, Copy, ValueEnum, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Review {
+pub enum Review {
     Unnecessary,
     Justified,
     Uncertain,
@@ -141,8 +141,23 @@ fn group(saved: &history::Saved) -> String {
     }
 }
 
-pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
-    let mut effective: HashMap<String, (Source, Verdict, Option<Review>)> = HashMap::new();
+pub struct Assessment {
+    source: Source,
+    verdict: Verdict,
+    pub review: Option<Review>,
+}
+
+impl Assessment {
+    pub fn valuable(&self) -> bool {
+        matches!(
+            self.verdict,
+            Verdict::Equip | Verdict::Keep | Verdict::Craft | Verdict::Sell
+        )
+    }
+}
+
+pub fn effective() -> io::Result<HashMap<String, Assessment>> {
+    let mut effective = HashMap::<String, Assessment>::new();
     state::for_each("feedback", |number, record: Record| {
         let row = record.feedback;
         let Some(source) = row.source else {
@@ -150,12 +165,28 @@ pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
             return Ok(());
         };
         // Append order resolves same-source corrections even within a single second.
-        if source == Source::User || !matches!(effective.get(&row.id), Some((Source::User, ..))) {
-            effective.insert(row.id, (source, row.verdict, row.review));
+        if source == Source::User
+            || effective
+                .get(&row.id)
+                .is_none_or(|a| a.source == Source::Ai)
+        {
+            effective.insert(
+                row.id,
+                Assessment {
+                    source,
+                    verdict: row.verdict,
+                    review: row.review,
+                },
+            );
         }
         Ok(())
     })?;
 
+    Ok(effective)
+}
+
+pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
+    let mut effective = effective()?;
     let mut total = 0usize;
     let mut unnecessary = 0usize;
     let mut justified = 0usize;
@@ -168,12 +199,11 @@ pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
         if saved.action != poe2_classifier::Action::Review {
             return Ok(());
         }
-        let Some((_, verdict, review)) = saved.id.as_ref().and_then(|id| effective.remove(id))
-        else {
+        let Some(assessment) = saved.id.as_ref().and_then(|id| effective.remove(id)) else {
             return Ok(());
         };
         total += 1;
-        match review {
+        match assessment.review {
             Some(Review::Unnecessary) => {
                 unnecessary += 1;
                 *groups.entry(group(&saved)).or_insert(0usize) += 1;
@@ -182,10 +212,7 @@ pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
             Some(Review::Uncertain) => uncertain += 1,
             None => unlabelled += 1,
         }
-        if matches!(
-            verdict,
-            Verdict::Equip | Verdict::Keep | Verdict::Craft | Verdict::Sell
-        ) {
+        if assessment.valuable() {
             valuable += 1;
         }
         Ok(())

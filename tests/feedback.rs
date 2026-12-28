@@ -220,6 +220,60 @@ Most unnecessary reviews:
 }
 
 #[test]
+fn replay_checks_corrected_labels_including_unchanged_disposals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ring = include_str!("fixtures/weak-ring.txt");
+    let ids = classify(&tmp, &format!("{ring}\n").repeat(6));
+    let path = tmp.path().join(HISTORY);
+    let mut log = String::new();
+    for (i, line) in fs::read_to_string(&path).unwrap().lines().enumerate() {
+        let mut row: Value = serde_json::from_str(line).unwrap();
+        if i < 5 {
+            row["action"] = "REVIEW".into();
+            row["rule"] = "profile.match".into();
+        }
+        log.push_str(&format!("{row}\n"));
+    }
+    let duplicate = log.lines().next().unwrap().to_owned();
+    log.push_str(&format!("{duplicate}\n"));
+    fs::write(&path, &log).unwrap();
+    success(batch(
+        &tmp,
+        &[],
+        json!([
+            {"id":ids[0],"verdict":"DISENCHANT","review":"unnecessary"},
+            {"id":ids[1],"verdict":"KEEP","review":"justified"},
+            {"id":ids[1],"verdict":"DISENCHANT","review":"unnecessary","source":"ai"},
+            {"id":ids[2],"verdict":"VENDOR","review":"uncertain"},
+            {"id":ids[3],"verdict":"VENDOR"},
+            {"id":ids[5],"verdict":"SELL"}
+        ]),
+    ));
+    let report = run(&tmp, &["replay"]);
+    assert!(report.contains("Left REVIEW: 6"));
+    assert!(report.contains("WARNING: #2"));
+    assert!(report.contains("WARNING: #6"));
+    assert!(report.contains("Unnecessary reviews avoided: 1/1"));
+    assert!(report.contains("Justified reviews removed: 1"));
+    assert!(report.contains("Uncertain reviews removed: 1"));
+    assert!(report.contains("Reviews removed without assessment: 2"));
+    assert!(report.contains("Valuable items marked for disposal: 2/2"));
+    let filtered = run(
+        &tmp,
+        &[
+            "replay",
+            "--rule",
+            "profile.match",
+            "--profile",
+            "examples/profile.toml",
+        ],
+    );
+    assert!(filtered.contains("Unnecessary reviews avoided: 0/1"));
+    assert!(filtered.contains("Valuable items marked for disposal: 0/1"));
+    assert_eq!(fs::read_to_string(path).unwrap(), log);
+}
+
+#[test]
 fn stats_use_classification_time_and_skip_damaged_or_missing_records() {
     let tmp = tempfile::tempdir().unwrap();
     assert!(run(&tmp, &["feedback-stats"]).contains("Reviewed items: 0"));
