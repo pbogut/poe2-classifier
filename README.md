@@ -23,6 +23,7 @@ REVIEW · Temple Tablet · Protected tablet [protected.tablet]
 ```json
 [
   {
+    "id": "01JH8K3M7X4D2ZWNT3S0EF9QBY",
     "name": "Crackling Greatbow of Acclaim",
     "base": "Greatbow",
     "action": "VENDOR",
@@ -54,7 +55,9 @@ poe2-classifier history --since 7d
 poe2-classifier history --since 7d --rule review.unmatched
 ```
 
-The first command counts actions and ranks `REVIEW` rules by frequency. Use a rule ID from that list in the second command to see the original items, reasons and log line numbers. `--since` accepts rolling windows in hours, days or weeks, such as `12h`, `7d` and `2w`. Omit it for all history. The report skips unreadable records with a warning and leaves the log intact.
+The first command counts actions and ranks `REVIEW` rules by frequency. Use a rule ID from that list in the second command to see the original items, reasons, log line numbers and classification IDs. `--since` accepts rolling windows in hours, days or weeks, such as `12h`, `7d` and `2w`. Omit it for all history. The report skips unreadable records with a warning and leaves the log intact.
+
+Each classification gets a new `id` even for identical copies. The same ID appears in `--json` and history. Earlier records without IDs still work with `history` and `replay`. IDs from `--no-history` or failed writes have no corresponding record unless the write reached the log.
 
 To test a change, copy `config/rules.toml`, adjust a threshold, then run:
 

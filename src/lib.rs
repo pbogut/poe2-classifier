@@ -34,6 +34,7 @@ impl std::fmt::Display for Action {
 
 #[derive(Debug, Serialize)]
 pub struct Classification {
+    pub id: String,
     pub name: String,
     pub base: Option<String>,
     pub action: Action,
@@ -84,6 +85,7 @@ pub fn classify_items(
                 Ok(gear) => rules::decide(item, gear, rules, profile),
             };
             Classification {
+                id: ulid::Ulid::generate().to_string(),
                 stats: Stats {
                     dps: item.dps(),
                     prefixes: item.count(Kind::Prefix),

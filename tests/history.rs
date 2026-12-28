@@ -102,11 +102,28 @@ fn history_counts_occurrences_and_inspects_one_rule_without_writing() {
     assert!(summary.contains("2  protected.tablet\n     1  protected.rarity"));
     assert!(!summary.contains("Item Class:"));
     let details = run(&tmp, &["history", "--rule", "protected.tablet"]);
+    let row: Value = serde_json::from_slice(before.split(|&b| b == b'\n').nth(1).unwrap()).unwrap();
+    assert!(details.contains(row["id"].as_str().unwrap()));
     assert!(details.contains("Total items: 2"));
     assert!(details.contains("#2 · REVIEW · Temple Tablet · Protected tablet"));
     assert_eq!(details.matches("Item Class: Tablet").count(), 2);
     assert!(!details.contains("Greatbow"));
     assert_eq!(before, fs::read(&log).unwrap());
+}
+
+#[test]
+fn history_and_replay_still_read_decisions_without_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    run(&tmp, &["--text", RING]);
+    let log = tmp.path().join(LOG);
+    let mut row: Value = serde_json::from_slice(&fs::read(&log).unwrap()).unwrap();
+    row.as_object_mut().unwrap().remove("id").unwrap();
+    fs::write(&log, format!("{row}\n")).unwrap();
+    assert!(
+        run(&tmp, &["history", "--rule", row["rule"].as_str().unwrap()]).contains("Ash Spiral")
+    );
+    assert!(run(&tmp, &["replay"]).contains("Replayed: 1"));
+    assert_eq!(fs::read_to_string(log).unwrap(), format!("{row}\n"));
 }
 
 #[test]
@@ -198,6 +215,11 @@ fn log_captures_each_decision_and_original_item_across_invocations() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(rows.len(), 5);
+    let ids: std::collections::HashSet<_> = rows
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().parse::<ulid::Ulid>().unwrap())
+        .collect();
+    assert_eq!(ids.len(), rows.len());
     assert_eq!(decisions.len(), 4);
     for (row, decision) in rows.iter().zip(&decisions) {
         assert!(row["timestamp"].as_u64().unwrap() > 0);
@@ -273,6 +295,13 @@ fn only_classifications_are_logged_and_io_failures_do_not_change_stdout() {
     fs::create_dir(&log).unwrap();
     let second = classify();
     assert!(second.status.success());
-    assert_eq!(first.stdout, second.stdout);
+    let decisions = |bytes: &[u8]| {
+        let mut rows: Vec<Value> = serde_json::from_slice(bytes).unwrap();
+        for row in &mut rows {
+            assert!(row["id"].take().is_string());
+        }
+        rows
+    };
+    assert_eq!(decisions(&first.stdout), decisions(&second.stdout));
     assert!(String::from_utf8_lossy(&second.stderr).contains("Could not save classifier history"));
 }

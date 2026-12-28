@@ -32,8 +32,13 @@ fn text_and_stdin_produce_the_same_array() {
         .output()
         .unwrap();
     assert!(piped.status.success() && arg.status.success());
-    assert_eq!(piped.stdout, arg.stdout);
-    let items: Vec<serde_json::Value> = serde_json::from_slice(&arg.stdout).unwrap();
+    let mut piped_items: Vec<serde_json::Value> = serde_json::from_slice(&piped.stdout).unwrap();
+    let mut items: Vec<serde_json::Value> = serde_json::from_slice(&arg.stdout).unwrap();
+    for (a, b) in piped_items.iter_mut().zip(&mut items) {
+        assert!(a["id"].is_string() && b["id"].is_string());
+        assert_ne!(a["id"].take(), b["id"].take());
+    }
+    assert_eq!(piped_items, items);
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["stats"]["dps"], 92.95);
     assert_eq!(items[1]["action"], "REVIEW");

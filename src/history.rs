@@ -128,6 +128,7 @@ fn duration(value: &str) -> Result<u64, &'static str> {
 
 #[derive(Deserialize)]
 struct Saved {
+    id: Option<String>,
     timestamp: u64,
     profile: Option<String>,
     rules: Option<String>,
@@ -173,9 +174,14 @@ pub fn show(selection: &Selection, mut out: impl Write) -> io::Result<()> {
     let mut reviews = BTreeMap::new();
     selection.for_each(|number, saved| {
         if selection.rule.is_some() {
+            let id = saved
+                .id
+                .as_ref()
+                .map(|id| format!(" · {id}"))
+                .unwrap_or_default();
             writeln!(
                 out,
-                "#{number} · {} · {} · {} [{}]\n{}\n",
+                "#{number} · {} · {} · {} [{}]{id}\n{}\n",
                 saved.action,
                 saved.name,
                 saved.reasons.join("; "),
