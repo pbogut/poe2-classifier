@@ -76,3 +76,12 @@ max_dagger_displayed_critical_percent = 20
 min_item_level = 65
 max_item_level = 70
 salvage_normal = true
+
+# Caps for utility rolls without a strong complementary affix.
+[disposal.screening.magic]
+max_support_mana = 100
+max_support_attribute = 30
+max_stun_threshold = 250
+max_critical_damage = 20
+max_projectile_speed = 30
+max_quiver_critical_chance = 15

@@ -81,6 +81,18 @@ pub(crate) struct Screening {
     pub min_item_level: u8,
     pub max_item_level: u8,
     pub salvage_normal: bool,
+    pub magic: Option<MagicLimits>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MagicLimits {
+    pub max_support_mana: u16,
+    pub max_support_attribute: u16,
+    pub max_stun_threshold: u16,
+    pub max_critical_damage: u16,
+    pub max_projectile_speed: u16,
+    pub max_quiver_critical_chance: u16,
 }
 
 impl Disposal {

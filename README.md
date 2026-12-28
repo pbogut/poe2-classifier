@@ -137,6 +137,8 @@ The parser accepts levels 1 through 100. The base and modifiers must be availabl
 The additional `[disposal.screening]` rules default to item levels 65 through 70. Omit the section to keep only the original checks across all levels.
 
 - `salvage_normal` and `prefer_salvage` together allow `SALVAGE` for plain normal armour, Foci and weapons with quality or ordinary sockets. The classifier checks the base properties or built-in caster skill. Implicits, explicit modifiers, jewel sockets, runes and protected crafting bases keep the item in review. Normal items never get `DISENCHANT` or `VENDOR`.
+- The other checks apply only to unmatched items with both `allow_utility_rolls` and `allow_moderate_secondary` enabled. All general and profile protections still apply.
+- Magic armour and jewellery can qualify with only modest attributes, mana, regeneration, stun threshold or weak life and defences. A low critical damage bonus on an amulet can also qualify. Magic quivers can have up to 30% projectile speed, 15% increased critical hit chance for attacks, 20 Dexterity or 20 mana per kill. Added damage, bow damage, attack speed and skill levels stay in review on quivers. These checks require [supported implicit effects](src/rules/screening.rs) and exclude T1 explicit modifiers.
 
 The [protected crafting bases](config/crafting-bases.txt) get `REVIEW` even with weak rolls. These names are a conservative selection of high-end bases, not a price list. To replace the list, set `crafting_bases = ["Freebooter Cap", "Warmonger Bow"]` under `[general]` in a custom rules file. Use exact catalogue names and include every base you want protected.
 
@@ -161,7 +163,7 @@ For example, [Gloom Urge](tests/fixtures/armour.txt) has 124 life, 32% total ele
 
 A qualifying weapon or armour piece with ordinary sockets or quality gets `SALVAGE` first. The remaining defaults are `DISENCHANT` for rares and `VENDOR` for magic items.
 
-Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, unsupported bases, unknown modifiers and special crafting states. Quivers with the bow requirement, sceptres with `Spirit`, magic and rare Foci and resistance charms also stay in review.
+Everything else goes to `REVIEW`, including uniques, jewels, tablets, relics, currencies, waystones, league items, unsupported bases, unknown modifiers and special crafting states. Rare quivers, sceptres with `Spirit`, magic and rare Foci and resistance charms also stay in review.
 
 The parser distinguishes ordinary `S` sockets from jewel sockets marked `J`. Jewel sockets, unidentified items and socketed runes always get `REVIEW`. Neither standalone `(rune)` lines nor `{ Rune Modifier }` blocks count as prefixes or suffixes.
 

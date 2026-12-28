@@ -3,6 +3,8 @@ use crate::equipment::{Equipment, Slot, defence_bonuses, increased_defences};
 use crate::{Action, Catalogue, Item, Kind, Profile, Rules, Stat};
 use std::collections::BTreeMap;
 
+mod screening;
+
 pub(crate) struct Decision {
     pub action: Action,
     pub rule: &'static str,
@@ -818,9 +820,15 @@ pub(crate) fn decide(item: &Item, gear: &Equipment, rules: &Rules, profile: &Pro
             }
         }
     }
-    review
+    let decision = review
         .or_else(|| low_value(item, gear, &totals, &rules.disposal))
         .unwrap_or_else(|| {
             Decision::review("review.unmatched", "No confident disposal rule matched")
-        })
+        });
+    if decision.rule == "review.unmatched"
+        && let Some(screened) = screening::weak(item, gear, &totals, &rules.disposal)
+    {
+        return screened;
+    }
+    decision
 }
