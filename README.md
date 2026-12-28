@@ -70,6 +70,32 @@ Replay compares the logged decisions with the current classifier and catalogue. 
 
 The defaults are bundled rules and no profile. Pass your usual `--profile` if you want to keep those checks. Saved paths are labels only. Replay never loads a file named in the log. Check the items leaving `REVIEW` before adopting new thresholds. Fewer reviews alone cannot tell you whether the new decisions are correct.
 
+## Recording feedback
+
+Use the ID from the original classification. Any logged action can receive feedback.
+
+```sh
+poe2-classifier feedback "$id" DISENCHANT --review unnecessary --reason 'Isolated mana roll'
+poe2-classifier feedback "$id" SALVAGE --review justified
+poe2-classifier feedback "$id" SELL --price 10
+poe2-classifier feedback "$id" EQUIP
+```
+
+Choose `EQUIP`, `KEEP`, `CRAFT`, `SELL`, `SALVAGE`, `DISENCHANT` or `VENDOR`. `--price` is an optional nonnegative estimate in Exalted Orbs. `--review` records whether the classifier could have filtered the item locally (`unnecessary`), the item had genuine potential (`justified`), or there was insufficient evidence (`uncertain`). Omit it to leave the assessment blank.
+
+For a batch, pipe one JSON array to `poe2-classifier feedback --stdin --source ai`. Replace the example IDs with the original IDs.
+
+```json
+[
+  {"id":"01JH8K3M7X4D2ZWNT3S0EF9QBY","verdict":"DISENCHANT","review":"unnecessary","reason":"Isolated mana roll"},
+  {"id":"01JH8K3M7X4D2ZWNT3S0EF9QBZ","verdict":"SELL","price":10}
+]
+```
+
+The source defaults to `user`. Agents should always set `--source ai`. You can specify `source` per row. An explicit command source must agree with every supplied row source. Validation errors, including unknown IDs, reject the whole batch before writing.
+
+Each submission appends a timestamped record to private `feedback.jsonl` beside `history.jsonl`. Submit the same ID again to correct it. The log retains every submission, including corrections and retries. Feedback never changes the screening rules.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.
