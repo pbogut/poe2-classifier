@@ -11,9 +11,11 @@ pub struct Item {
     pub rarity: String,
     pub name: String,
     pub base: Option<String>,
+    pub unidentified: bool,
     pub level: Option<u8>,
     pub quality: Option<u8>,
     pub sockets: Option<usize>,
+    pub has_jewel_socket: bool,
     pub damage: BTreeMap<String, (u32, u32)>,
     pub aps_hundredths: Option<u32>,
     pub reload_hundredths: Option<u32>,
@@ -68,13 +70,17 @@ impl Item {
             "Quality" => self.quality = Some(value.strip_suffix('%')?.parse().ok()?),
             "Sockets" => {
                 let mut count = 0;
+                let mut jewel = false;
                 for socket in value.split_whitespace() {
-                    if socket != "S" {
-                        return None;
+                    match socket {
+                        "S" => (),
+                        "J" => jewel = true,
+                        _ => return None,
                     }
                     count += 1;
                 }
                 self.sockets = Some(count);
+                self.has_jewel_socket = jewel;
             }
             "Attacks per Second" | "Reload Time" => {
                 let (whole, frac) = value.split_once('.').unwrap_or((value, ""));
@@ -287,11 +293,25 @@ fn valid_requirements(value: &str) -> bool {
                 .strip_prefix("(unmet) ")
                 .or_else(|| right.strip_prefix("(augmented) "))
                 .unwrap_or(right);
-            matches!(right, "Str" | "Dex" | "Int")
-                && keys.insert(right)
-                && matches!(left.parse::<u16>(), Ok(1..=999))
+            let attribute = match right {
+                "Str" | "Strength" => "Str",
+                "Dex" | "Dexterity" => "Dex",
+                "Int" | "Intelligence" => "Int",
+                _ => return false,
+            };
+            keys.insert(attribute) && matches!(left.parse::<u16>(), Ok(1..=999))
         }
     })
+}
+
+fn unidentified(line: &str) -> bool {
+    line == "Unidentified"
+        || line
+            .strip_prefix("Unidentified (Tier ")
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|tier| {
+                tier.bytes().all(|c| c.is_ascii_digit()) && matches!(tier.parse::<u8>(), Ok(1..))
+            })
 }
 
 pub(crate) fn special_state(text: &str) -> bool {
@@ -381,8 +401,16 @@ fn parse_one(raw: &[&str], offset: usize) -> Item {
     } else {
         None
     };
-    item.read_body(&lines[end..]);
+    let mut body = &lines[end..];
+    if let Some((last, rest)) = body.split_last()
+        && unidentified(last.text)
+    {
+        item.unidentified = true;
+        body = rest;
+    }
+    item.read_body(body);
     item.base = match (rarity, names) {
+        ("Rare", [base]) if item.unidentified => Some(base.text.to_owned()),
         ("Magic", [_]) => item.magic_base(),
         ("Rare" | "Unique", [_, base]) | ("Normal", [base]) => Some(base.text.to_owned()),
         _ => None,

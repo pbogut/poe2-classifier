@@ -178,6 +178,116 @@ fn missing_affix_headers_request_an_advanced_copy() {
 }
 
 #[test]
+fn unidentified_copies_keep_the_visible_base_and_require_review() {
+    let shield = "Item Class: Tower Shields
+Rarity: Rare
+Phalanx Tower Shield
+--------
+Block chance: 26%
+Armour: 171
+--------
+Requires: 77 Strength
+--------
+Item Level: 67
+--------
+Grants Skill: Raise Shield
+--------
+Unidentified (Tier 3)";
+    let armour = "Item Class: Body Armours
+Rarity: Magic
+Mystic Raiment
+--------
+Energy Shield: 110
+--------
+Requires: 78 (unmet) Intelligence
+--------
+Sockets: S S
+--------
+Item Level: 66
+--------
+Unidentified";
+    for (input, base) in [(shield, "Phalanx Tower Shield"), (armour, "Mystic Raiment")] {
+        let item = &parse(input)[0];
+        assert_eq!(item.issue, None);
+        assert!(item.unidentified);
+        assert_eq!(item.text, input);
+        let result = &classify(input)[0];
+        assert_eq!(result.base.as_deref(), Some(base));
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.special");
+        assert_eq!(result.stats.open_suffixes, None);
+    }
+    for invalid in ["Tier 0", "Tier -1", "Tier ?", "Tier 3.5"] {
+        assert_eq!(
+            classify(&shield.replace("Tier 3", invalid))[0].rule,
+            "protected.incomplete"
+        );
+    }
+    let bow = REAL.split("\n\n").next().unwrap();
+    assert_eq!(
+        classify(&format!("{bow}\n\nUnidentified"))[0].action,
+        Action::Review
+    );
+}
+
+#[test]
+fn full_attribute_names_share_limits_and_duplicate_checks() {
+    let input = "Item Class: Crossbows\nRarity: Rare\nFlexed Crossbow\n--------\nRequires: 74 Strength, 74 Dex\nItem Level: 67\n--------\nUnidentified";
+    assert_eq!(parse(input)[0].issue, None);
+    let full = input.replace("74 Dex", "74 (augmented) Dexterity");
+    assert_eq!(parse(&full)[0].issue, None);
+    for invalid in [
+        "74 Str",
+        "74 (unmet) Strength",
+        "0 Dexterity",
+        "1000 Intelligence",
+    ] {
+        let result = &classify(&input.replace("74 Dex", invalid))[0];
+        assert_eq!(result.rule, "protected.incomplete");
+        assert!(result.reasons[0].contains("line 5"));
+    }
+}
+
+#[test]
+fn jewel_sockets_cannot_qualify_for_salvage() {
+    let sword = r#"Item Class: Two Hand Swords
+Rarity: Magic
+Twilight Longsword of the Panther
+--------
+Physical Damage: 48-101
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.25
+--------
+Requires: Level 54, 62 Str, 44 Dex
+--------
+Sockets: J
+--------
+Item Level: 67
+--------
+{ Implicit Modifier }
+Bejewelled
+--------
+{ Suffix Modifier "of the Panther" (Tier: 4) — Attribute }
++23(21-24) to Dexterity"#;
+    let item = &parse(sword)[0];
+    assert_eq!(item.issue, None);
+    assert!(item.has_jewel_socket);
+    assert_eq!(item.sockets, Some(1));
+    assert_eq!(classify(sword)[0].rule, "protected.special");
+    let bow = REAL.split("\n\n").next().unwrap();
+    let socketed = bow.replace("Item Level:", "Sockets: S J\nItem Level:");
+    assert_eq!(classify(&socketed)[0].action, Action::Review);
+    assert_eq!(
+        classify(&socketed.replace("S J", "S S"))[0].action,
+        Action::Salvage
+    );
+    assert_eq!(
+        classify(&socketed.replace("S J", "J X"))[0].rule,
+        "protected.incomplete"
+    );
+}
+
+#[test]
 fn malformed_fields_do_not_disappear() {
     for (from, to) in [
         ("Item Level: 65", ""),

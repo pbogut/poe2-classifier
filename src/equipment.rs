@@ -282,6 +282,12 @@ pub fn inspect<'a>(
     if let Some(issue) = item.issue.as_deref() {
         return Err(("protected.incomplete", issue));
     }
+    if item.unidentified {
+        return Err(("protected.special", "Unidentified item"));
+    }
+    if item.has_jewel_socket {
+        return Err(("protected.special", "Item has a jewel socket"));
+    }
     let level = item
         .level
         .ok_or(("protected.incomplete", "Missing item level"))?;
