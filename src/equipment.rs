@@ -294,7 +294,7 @@ pub fn inspect<'a>(
     }
     let normal = item.rarity == "Normal"
         && rules.prefer_salvage
-        && rules.screening_for(item).is_some_and(|s| s.salvage_normal)
+        && rules.screening.as_ref().is_some_and(|s| s.salvage_normal)
         && (item.quality.unwrap_or(0) > 0 || item.sockets.unwrap_or(0) > 0);
     if !normal && !matches!(item.rarity.as_str(), "Magic" | "Rare") {
         let reason = if item.rarity.is_empty() {
@@ -383,7 +383,8 @@ pub fn inspect<'a>(
         .critical_strike_chance
         .map(|n| f64::from(n) / 100.);
     let screen = rules
-        .screening_for(item)
+        .screening
+        .as_ref()
         .and_then(|s| s.attack.as_ref())
         .filter(|_| {
             !normal

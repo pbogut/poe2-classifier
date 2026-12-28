@@ -134,7 +134,7 @@ Tower Shields, Crest Shields, Targes and Bucklers stay in `REVIEW`. The parser r
 
 The parser accepts levels 1 through 100. The base and modifiers must be available at the item's level. For example, the level 13 Felt Cap in [levels.txt](tests/fixtures/levels.txt) has two T7 rolls and 103 evasion, matching 58 from the base plus 45 from the prefix.
 
-The additional `[disposal.screening]` rules default to item levels 65 through 70. Omit the section to keep only the original checks across all levels.
+The additional `[disposal.screening]` rules apply at every item level. The classifier ignores `min_item_level` and `max_item_level` in older rules files.
 
 - `salvage_normal` and `prefer_salvage` together allow `SALVAGE` for plain normal armour, Foci and weapons with quality or ordinary sockets. The classifier checks the base properties or built-in caster skill. Implicits, explicit modifiers, jewel sockets, runes and protected crafting bases keep the item in review. Normal items never get `DISENCHANT` or `VENDOR`.
 - The other checks apply only to unmatched items with both `allow_utility_rolls` and `allow_moderate_secondary` enabled. All general and profile protections still apply.

@@ -52,12 +52,11 @@ Item Level: 68";
         CAP.replace("Sockets: S", ""),
         CAP.replace("Sockets: S", "Sockets: S J"),
         CAP.replace("Sockets: S", "Sockets: S S S"),
-        CAP.replace("65", "64"),
+        CAP.replace("Item Level: 65", "Item Level: 60"),
         CAP.replace("Plumed", "Unknown"),
         format!("{CAP}\n+75 to maximum Life (rune)"),
         format!("{CAP}\n{{ Suffix Modifier \"of the Fox\" (Tier: 6) }}\n+15 to Dexterity"),
         format!("{CAP}\nUnidentified"),
-        focus.replace("70", "71"),
         focus.replace("14%", "21%"),
         staff.replace("Consecrate", "Firebolt"),
         bow.replace("41-76", "41-77"),
@@ -86,13 +85,17 @@ fn normal_salvage_respects_settings_and_profile() {
         classify_using(CAP, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,
         "profile.match"
     );
-    for value in [0, 71] {
-        assert!(
-            Rules::parse(
-                &DEFAULTS.replace("min_item_level = 65", &format!("min_item_level = {value}"))
-            )
-            .is_err()
+    let rules_with_legacy_level_bounds = DEFAULTS.replace(
+        "[disposal.screening]",
+        "[disposal.screening]\nmin_item_level=65\nmax_item_level=70",
+    );
+    for level in [61, 64, 71, 85, 100] {
+        let text = CAP.replace("Item Level: 65", &format!("Item Level: {level}"));
+        assert_eq!(
+            action(&text, &rules_with_legacy_level_bounds),
+            Action::Salvage
         );
+        assert_eq!(classify(&text)[0].action, Action::Salvage);
     }
 }
 
@@ -191,10 +194,13 @@ Item Level: 66
     for text in [
         boots.replace("58", "59"),
         boots.replace("Energy Shield: 58", ""),
-        ring.replace("67", "71"),
     ] {
         assert_eq!(classify(&text)[0].action, Action::Review);
     }
+    assert_eq!(
+        classify(&ring.replace("Item Level: 67", "Item Level: 71"))[0].action,
+        Action::Vendor
+    );
     assert_eq!(
         action(
             ring,
@@ -248,10 +254,14 @@ Adds 36(31-38) to 54(47-59) Cold Damage"#;
     for text in [
         bow.replace("36-54", "36-55"),
         bow.replace("36(", "36.5("),
-        bow.replace("68", "71"),
+        bow.replace("Item Level: 68", "Item Level: 66"),
     ] {
         assert_eq!(classify(&text)[0].action, Action::Review);
     }
+    assert_eq!(
+        classify(&bow.replace("Item Level: 68", "Item Level: 85"))[0].action,
+        Action::Vendor
+    );
     let profile = Profile::parse("[[review]]\nslot='bow'\nminimum={dps=120}").unwrap();
     assert_eq!(
         classify_using(bow, Catalogue::bundled(), &Rules::default(), &profile)[0].rule,

@@ -78,8 +78,11 @@ pub(crate) struct Disposal {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Screening {
-    pub min_item_level: u8,
-    pub max_item_level: u8,
+    // Older rules files can still load. Level only affects catalogue eligibility.
+    #[serde(rename = "min_item_level")]
+    _old_min: Option<u8>,
+    #[serde(rename = "max_item_level")]
+    _old_max: Option<u8>,
     pub salvage_normal: bool,
     pub magic: Option<MagicLimits>,
     pub attack: Option<AttackScreen>,
@@ -114,15 +117,6 @@ pub(crate) struct MagicLimits {
     pub max_critical_damage: u16,
     pub max_projectile_speed: u16,
     pub max_quiver_critical_chance: u16,
-}
-
-impl Disposal {
-    pub fn screening_for(&self, item: &crate::Item) -> Option<&Screening> {
-        let level = item.level?;
-        self.screening
-            .as_ref()
-            .filter(|s| (s.min_item_level..=s.max_item_level).contains(&level))
-    }
 }
 
 #[derive(Deserialize)]
@@ -170,11 +164,6 @@ pub(crate) enum Preference {
 impl Rules {
     pub fn parse(text: &str) -> Result<Self, String> {
         let r: Rules = toml::from_str(text).map_err(|e| e.to_string())?;
-        if r.disposal.screening.as_ref().is_some_and(|s| {
-            s.min_item_level == 0 || s.min_item_level > s.max_item_level || s.max_item_level > 100
-        }) {
-            return Err("invalid screening item level range".into());
-        }
         if r.general
             .crafting_bases
             .iter()

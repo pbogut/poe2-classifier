@@ -354,7 +354,7 @@ fn rare_caster(
 }
 
 pub(super) fn weak(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
-    let s = r.screening_for(item)?;
+    let s = r.screening.as_ref()?;
     if !matches!(item.rarity.as_str(), "Magic" | "Rare")
         || !r.allow_utility_rolls
         || !r.allow_moderate_secondary

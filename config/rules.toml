@@ -71,10 +71,8 @@ max_increased_critical_percent = 26
 max_displayed_critical_percent = 10
 max_dagger_displayed_critical_percent = 20
 
-# Additional checks calibrated on early maps. Omit for the original checks only.
+# Additional checks apply at every item level.
 [disposal.screening]
-min_item_level = 65
-max_item_level = 70
 salvage_normal = true
 
 # Caps for utility rolls without a strong complementary affix.
