@@ -370,6 +370,28 @@ Regenerate 1.55(1.5-2.5)% of maximum Life per second
 }
 
 #[test]
+fn innate_chaos_damage_is_verified_separately_from_physical_damage() {
+    for (base, physical, chaos, crit) in [
+        ("Cultist Bow", "22-37", "7-19", "6.50"),
+        ("Adherent Bow", "35-59", "14-32", "5.00"),
+        ("Fanatic Bow", "45-75", "28-64", "6.50"),
+    ] {
+        let bow = format!(
+            "Item Class: Bows\nRarity: Normal\n{base}\n--------\nPhysical Damage: {physical}\nCritical Hit Chance: {crit}%\nAttacks per Second: 1.20\nItem Level: 80"
+        );
+        assert_eq!(classify(&bow)[0].action, Action::Invalid);
+        let complete = format!("{bow}\nChaos Damage: {chaos} (chaos)");
+        assert_eq!(classify(&complete)[0].action, Action::Vendor);
+        for bad in [
+            complete.replace(chaos, "1-2"),
+            complete.replace(physical, "20-40"),
+        ] {
+            assert_eq!(classify(&bad)[0].action, Action::Invalid);
+        }
+    }
+}
+
+#[test]
 fn non_displayed_implicit_effects_still_require_the_right_properties() {
     let trap = r#"Item Class: Traps
 Rarity: Magic

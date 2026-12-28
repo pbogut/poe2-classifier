@@ -214,6 +214,17 @@ fn conversion(id: &str) -> Option<(&'static str, u32)> {
     })
 }
 
+// RePoE local_weapon_implicit_hidden_added_{minimum,maximum}_chaos_damage.
+// The weapon retains all of its base physical damage.
+fn innate_chaos(id: &str) -> Option<(u32, u32)> {
+    match id {
+        "BowImplicitBaseChaosDamage1" => Some((7, 19)),
+        "BowImplicitBaseChaosDamage2" => Some((14, 32)),
+        "BowImplicitBaseChaosDamage3" => Some((28, 64)),
+        _ => None,
+    }
+}
+
 fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
     let p = &base.properties;
     let (lo, hi) = (p.physical_damage_min?, p.physical_damage_max?);
@@ -221,6 +232,10 @@ fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
     // Both components are truncated separately before applying local modifiers.
     let mut physical = 100;
     for id in &base.implicits {
+        if let Some(range) = innate_chaos(id) {
+            damage.insert("chaos".into(), range);
+            continue;
+        }
         let Some((element, percent)) = conversion(id) else {
             continue;
         };
@@ -488,6 +503,20 @@ fn inspect_base<'a>(
 ) -> Result<Equipment, Protection<'a>> {
     let bundled = Catalogue::bundled();
     let normal = item.rarity == "Normal";
+    if base.drop_level > u16::from(level) {
+        return Err((
+            "protected.level",
+            "Item level is below the base's minimum drop level",
+        ));
+    }
+    // A fractured affix applies to the copy regardless of its base variant.
+    if item
+        .modifiers
+        .iter()
+        .any(|m| m.tags.iter().any(|tag| crate::parser::special_state(tag)))
+    {
+        return Err(("protected.special", "Special modifier"));
+    }
     if item.critical_chance == Some(0.)
         && (!rules.review_by_value || base.properties.critical_strike_chance != Some(0))
     {
@@ -522,19 +551,6 @@ fn inspect_base<'a>(
         && (!base.implicits.is_empty() || !item.modifiers.is_empty())
     {
         return Err(("protected.special", "Normal gear with modifiers"));
-    }
-    if base.drop_level > u16::from(level) {
-        return Err((
-            "protected.level",
-            "Item level is below the base's minimum drop level",
-        ));
-    }
-    if item
-        .modifiers
-        .iter()
-        .any(|m| m.tags.iter().any(|tag| crate::parser::special_state(tag)))
-    {
-        return Err(("protected.special", "Special modifier"));
     }
     if item.base.as_deref().is_some_and(|s| {
         s.starts_with("Runeforged ")
@@ -642,11 +658,12 @@ fn inspect_base<'a>(
         }
     }
     let mut implicits = base.implicits.iter().filter(|id| {
-        // These effects have no clipboard line. The conversion is checked
-        // against the damage display; the trap effect is zero in RePoE.
+        // Check hidden weapon effects against the damage display instead.
+        // The trap effect is zero in RePoE.
         !rules.review_by_value
             || !(id.as_str() == "TrapImplicitAlliesGainLife1"
-                || conversion(id).is_some() && bundled.modifiers[*id].text.is_none())
+                || (conversion(id).is_some() || innate_chaos(id).is_some())
+                    && bundled.modifiers[*id].text.is_none())
     });
     let expected_skill = base
         .implicits

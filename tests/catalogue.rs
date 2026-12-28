@@ -87,6 +87,34 @@ fn reject_incompatible_or_incomplete_catalogue() {
 }
 
 #[test]
+fn fractured_swords_keep_protection_across_jewel_socket_variants() {
+    for (sockets, implicit) in [
+        ("", "15(15-20)% increased Area of Effect for Attacks"),
+        ("Sockets: J\n", "Bejewelled"),
+    ] {
+        let sword = format!(
+            r#"Item Class: Two Hand Swords
+Rarity: Magic
+Montante of Ire
+--------
+Physical Damage: 67-100
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.15
+{sockets}Item Level: 80
+{{ Implicit Modifier }}
+{implicit}
+{{ Suffix Modifier "of Ire" (Tier: 6) }}
++11(10-11)% to Critical Damage Bonus"#
+        );
+        assert_eq!(classify(&sword)[0].action, Action::Vendor);
+        let fractured = sword.replace("Suffix Modifier", "Fractured Suffix Modifier");
+        let result = &classify(&format!("{fractured}\n--------\nFractured Item"))[0];
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.special");
+    }
+}
+
+#[test]
 fn variant_must_be_unique_and_match_the_complete_copy() {
     let boots = "Item Class: Boots\nRarity: Normal\nStudded Boots\n--------\nEvasion Rating: 102\nItem Level: 80";
     for (rating, expected) in [
