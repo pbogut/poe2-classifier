@@ -14,6 +14,8 @@ struct Record<'a> {
     rules: Option<&'a str>,
     text: &'a str,
     class: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_category: Option<&'static str>,
     rarity: &'a str,
     level: Option<u8>,
     #[serde(flatten)]
@@ -41,6 +43,7 @@ pub fn append(
             rules: rules.as_deref(),
             text: &item.text,
             class: &item.class,
+            review_category: result.review_category,
             rarity: &item.rarity,
             level: item.level,
             result,
@@ -55,13 +58,13 @@ pub fn append(
 pub struct Selection {
     /// Include the last N hours, days or weeks, e.g. 12h, 7d or 2w. Defaults to all time.
     #[arg(long, value_parser = duration)]
-    since: Option<u64>,
+    pub since: Option<u64>,
     /// Select items by their original rule ID, e.g. review.unmatched.
     #[arg(long)]
-    rule: Option<String>,
+    pub rule: Option<String>,
 }
 
-fn duration(value: &str) -> Result<u64, &'static str> {
+pub fn duration(value: &str) -> Result<u64, &'static str> {
     const ERROR: &str = "use a positive duration such as 12h, 7d or 2w";
     let seconds = match value.as_bytes().last() {
         Some(b'h') => 3600,
@@ -80,18 +83,23 @@ fn duration(value: &str) -> Result<u64, &'static str> {
 #[derive(Deserialize)]
 pub struct Saved {
     pub id: Option<String>,
+    pub class: Option<String>,
+    pub review_category: Option<String>,
     timestamp: u64,
     profile: Option<String>,
     rules: Option<String>,
     text: String,
     name: String,
-    action: Action,
-    rule: String,
+    pub action: Action,
+    pub rule: String,
     reasons: Vec<String>,
 }
 
 impl Selection {
-    fn for_each(&self, mut visit: impl FnMut(usize, Saved) -> io::Result<()>) -> io::Result<()> {
+    pub fn for_each(
+        &self,
+        mut visit: impl FnMut(usize, Saved) -> io::Result<()>,
+    ) -> io::Result<()> {
         let cutoff = state::unix_seconds()?.saturating_sub(self.since.unwrap_or(u64::MAX));
         state::for_each("history", |number, saved: Saved| {
             if saved.timestamp >= cutoff && self.rule.as_ref().is_none_or(|r| *r == saved.rule) {

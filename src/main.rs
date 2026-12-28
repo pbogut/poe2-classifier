@@ -47,6 +47,12 @@ struct Settings {
 enum Command {
     /// Record a verdict for a logged classification or a batch from --stdin.
     Feedback(feedback::Args),
+    /// Summarize feedback on items originally marked REVIEW.
+    FeedbackStats {
+        /// Include items classified in the last N hours, days or weeks, e.g. 7d.
+        #[arg(long, value_parser = history::duration)]
+        since: Option<u64>,
+    },
     /// Summarize logged decisions. Use --rule to inspect individual items.
     History(history::Selection),
     /// Compare saved actions with current settings. Defaults to bundled rules and no profile.
@@ -62,6 +68,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let (settings, replay) = match cli.command {
         Some(Command::Feedback(args)) => return feedback::record(args),
+        Some(Command::FeedbackStats { since }) => {
+            return Ok(feedback::stats(since, io::stdout().lock())?);
+        }
         Some(Command::History(selection)) => {
             return Ok(history::show(&selection, io::stdout().lock())?);
         }

@@ -1,7 +1,7 @@
 use crate::{history, state};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 
 #[derive(Clone, Copy, ValueEnum, Deserialize, Serialize)]
@@ -127,5 +127,87 @@ pub fn record(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     drop(file);
     writeln!(io::stdout().lock(), "Recorded feedback: {count}")?;
+    Ok(())
+}
+
+fn group(saved: &history::Saved) -> String {
+    let class = saved.class.as_deref().unwrap_or("Unknown");
+    match saved.review_category.as_deref() {
+        Some("isolated_defence") => format!("{class}: isolated defence rolls"),
+        Some("isolated_mana") => "Jewellery: isolated mana rolls".into(),
+        Some("low_dps_single_modifier") => "Weapons: low DPS with one strong modifier".into(),
+        Some("few_affixes") => format!("{class}: fewer than four affixes"),
+        _ => format!("{class}: {}", saved.rule),
+    }
+}
+
+pub fn stats(since: Option<u64>, mut out: impl Write) -> io::Result<()> {
+    let mut effective: HashMap<String, (Source, Verdict, Option<Review>)> = HashMap::new();
+    state::for_each("feedback", |number, record: Record| {
+        let row = record.feedback;
+        let Some(source) = row.source else {
+            eprintln!("Skipping invalid feedback line {number}: missing source");
+            return Ok(());
+        };
+        // Append order resolves same-source corrections even within a single second.
+        if source == Source::User || !matches!(effective.get(&row.id), Some((Source::User, ..))) {
+            effective.insert(row.id, (source, row.verdict, row.review));
+        }
+        Ok(())
+    })?;
+
+    let mut total = 0usize;
+    let mut unnecessary = 0usize;
+    let mut justified = 0usize;
+    let mut uncertain = 0usize;
+    let mut unlabelled = 0usize;
+    let mut valuable = 0usize;
+    let mut groups = BTreeMap::new();
+    let selection = history::Selection { since, rule: None };
+    selection.for_each(|_, saved| {
+        if saved.action != poe2_classifier::Action::Review {
+            return Ok(());
+        }
+        let Some((_, verdict, review)) = saved.id.as_ref().and_then(|id| effective.remove(id))
+        else {
+            return Ok(());
+        };
+        total += 1;
+        match review {
+            Some(Review::Unnecessary) => {
+                unnecessary += 1;
+                *groups.entry(group(&saved)).or_insert(0usize) += 1;
+            }
+            Some(Review::Justified) => justified += 1,
+            Some(Review::Uncertain) => uncertain += 1,
+            None => unlabelled += 1,
+        }
+        if matches!(
+            verdict,
+            Verdict::Equip | Verdict::Keep | Verdict::Craft | Verdict::Sell
+        ) {
+            valuable += 1;
+        }
+        Ok(())
+    })?;
+    writeln!(out, "Reviewed items: {total}")?;
+    for (label, n) in [
+        ("Unnecessary reviews", unnecessary),
+        ("Justified reviews", justified),
+        ("Uncertain reviews", uncertain),
+        ("Unlabelled reviews", unlabelled),
+        ("Valuable items", valuable),
+    ] {
+        let percent = 100.0 * n as f64 / total.max(1) as f64;
+        writeln!(out, "{label}: {n} ({percent:.1}%)")?;
+    }
+    if !groups.is_empty() {
+        writeln!(out, "\nMost unnecessary reviews:")?;
+        let mut rows: Vec<_> = groups.into_iter().collect();
+        rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        for (group, count) in rows {
+            writeln!(out, "{count:>6}  {group}")?;
+        }
+    }
     Ok(())
 }

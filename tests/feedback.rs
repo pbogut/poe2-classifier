@@ -176,3 +176,162 @@ fn rejects_unknown_ids_and_invalid_input_before_any_append() {
     }
     assert!(!tmp.path().join(FEEDBACK).exists());
 }
+
+#[test]
+fn stats_resolve_one_complete_verdict_per_review_with_user_priority() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = format!(
+        "{}{}",
+        TABLET.repeat(5),
+        include_str!("fixtures/weak-ring.txt")
+    );
+    let ids = classify(&tmp, &input);
+    let rows = json!([
+        {"id":ids[0],"verdict":"SELL","source":"ai","review":"justified"},
+        {"id":ids[0],"verdict":"VENDOR","source":"ai","review":"unnecessary"},
+        {"id":ids[0],"verdict":"VENDOR","source":"ai","review":"unnecessary"},
+        {"id":ids[1],"verdict":"VENDOR","source":"ai","review":"unnecessary"},
+        {"id":ids[1],"verdict":"CRAFT","source":"user","review":"justified"},
+        {"id":ids[1],"verdict":"SALVAGE","source":"ai","review":"unnecessary"},
+        {"id":ids[2],"verdict":"VENDOR","review":"unnecessary"},
+        {"id":ids[2],"verdict":"EQUIP"},
+        {"id":ids[3],"verdict":"SALVAGE","review":"uncertain"},
+        {"id":ids[5],"verdict":"SELL","review":"justified"}
+    ]);
+    success(batch(&tmp, &[], rows));
+    let path = tmp.path().join(FEEDBACK);
+    let before = fs::read(&path).unwrap();
+    let report = run(&tmp, &["feedback-stats", "--since", "7d"]);
+    assert_eq!(
+        report,
+        "\
+Reviewed items: 4
+Unnecessary reviews: 1 (25.0%)
+Justified reviews: 1 (25.0%)
+Uncertain reviews: 1 (25.0%)
+Unlabelled reviews: 1 (25.0%)
+Valuable items: 2 (50.0%)
+
+Most unnecessary reviews:
+     1  Tablet: protected.tablet
+"
+    );
+    assert_eq!(before, fs::read(path).unwrap());
+}
+
+#[test]
+fn stats_use_classification_time_and_skip_damaged_or_missing_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(run(&tmp, &["feedback-stats"]).contains("Reviewed items: 0"));
+    assert!(!tmp.path().join("poe2-classifier").exists());
+    assert!(
+        !command(&tmp)
+            .args(["feedback-stats", "--since", "0d"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let ids = classify(&tmp, &TABLET.repeat(2));
+    let history = tmp.path().join(HISTORY);
+    let log = fs::read_to_string(&history).unwrap();
+    let (old, rest) = log.split_once('\n').unwrap();
+    let mut old: Value = serde_json::from_str(old).unwrap();
+    old["timestamp"] = 1.into();
+    let mut legacy = old.clone();
+    legacy.as_object_mut().unwrap().remove("id");
+    fs::write(&history, format!("{legacy}\n{old}\n{rest}{rest}")).unwrap();
+    run(&tmp, &["feedback", &ids[0], "KEEP"]);
+    let path = tmp.path().join(FEEDBACK);
+    let first = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("{first}{{\"timestamp\":")).unwrap();
+    run(&tmp, &["feedback", &ids[1], "SELL"]);
+    for (args, count) in [
+        (vec!["feedback-stats"], 2),
+        (vec!["feedback-stats", "--since", "12h"], 1),
+    ] {
+        let output = command(&tmp).args(args).output().unwrap();
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("Skipping invalid feedback line 2")
+        );
+        let report = String::from_utf8(output.stdout).unwrap();
+        assert!(report.contains(&format!("Reviewed items: {count}")));
+        assert!(report.contains(&format!("Valuable items: {count} (100.0%)")));
+    }
+}
+
+#[test]
+fn unnecessary_reviews_rank_original_patterns_without_matching_reason_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let combined = include_str!("fixtures/armour.txt")
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let helmet = combined
+        .replace("of the Maelstrom\" (Tier: 3)", "of the Storm\" (Tier: 6)")
+        .replace("+32(31-35)", "+17(16-20)");
+    let ring = include_str!("fixtures/weak-ring.txt")
+        .replace("Beryl\" (Tier: 12)", "Teal\" (Tier: 9)")
+        .replace("+12(10-14)", "+50(35-54)");
+    let bow = include_str!("fixtures/real.txt")
+        .split("\n\n")
+        .next()
+        .unwrap()
+        .lines()
+        .filter(|s| {
+            !s.starts_with("Lightning Damage:")
+                && !s.starts_with("{ Prefix")
+                && !s.starts_with("Adds ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("Crackling Greatbow", "Greatbow");
+    let short = ring.rsplit_once("{ Suffix").unwrap().0;
+    let text = [combined, &helmet, &ring, &bow, &bow, short].join("\n\n");
+    let ids = classify(&tmp, &text);
+    let rows: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            json!({
+                "id":id, "verdict":"DISENCHANT", "review":"unnecessary", "reason":"same text"
+            })
+        })
+        .collect();
+    success(batch(&tmp, &["--source", "ai"], rows.into()));
+    assert!(run(&tmp, &["feedback-stats"]).ends_with(
+        "\
+Most unnecessary reviews:
+     2  Weapons: low DPS with one strong modifier
+     1  Helmets: isolated defence rolls
+     1  Helmets: review.unmatched
+     1  Jewellery: isolated mana rolls
+     1  Rings: fewer than four affixes
+"
+    ));
+}
+
+#[test]
+fn hybrid_defence_category_is_independent_of_stat_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let helmet = "Item Class: Helmets
+Rarity: Magic
+Chieftain's Warmonger Greathelm
+--------
+Armour: 439 (augmented)
+--------
+Item Level: 65
+--------
+{ Prefix Modifier \"Chieftain's\" (Tier: 2) }";
+    let armour = "35(33-38)% increased Armour";
+    let mana = "+31(27-32) to maximum Mana";
+    let text = format!("{helmet}\n{armour}\n{mana}\n\n{helmet}\n{mana}\n{armour}");
+    let ids = classify(&tmp, &text);
+    for id in ids {
+        run(
+            &tmp,
+            &["feedback", &id, "VENDOR", "--review", "unnecessary"],
+        );
+    }
+    assert!(run(&tmp, &["feedback-stats"]).contains("2  Helmets: isolated defence rolls"));
+}

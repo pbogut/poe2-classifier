@@ -458,6 +458,56 @@ fn isolated_armour(t: &Totals, r: &Disposal) -> bool {
     }
 }
 
+// Descriptive only. Use the original settings and count hybrid affixes once.
+pub(crate) fn review_category(item: &Item, gear: &Equipment, r: &Disposal) -> Option<&'static str> {
+    if item.rarity == "Rare" && gear.open_prefixes + gear.open_suffixes > 2 {
+        return Some("few_affixes");
+    }
+    let slot = gear.slot;
+    let mut isolated = None;
+    for block in item
+        .modifiers
+        .iter()
+        .filter(|m| matches!(m.kind, Kind::Prefix | Kind::Suffix))
+    {
+        let tier = block.tier?;
+        let mut stats = block
+            .stats
+            .iter()
+            .filter(move |s| strength(s, tier, slot, r, false) != Strength::Weak)
+            .peekable();
+        if stats.peek().is_some() {
+            if isolated.is_some() {
+                return None;
+            }
+            isolated = Some(stats);
+        }
+    }
+    let mut stats = isolated?;
+    if slot.armour()
+        && stats.any(|s| {
+            matches!(
+                s.template.as_str(),
+                "# to Evasion Rating" | "# to Armour" | "# to maximum Energy Shield"
+            ) || !increased_defences(&s.template).is_empty()
+        })
+    {
+        Some("isolated_defence")
+    } else if matches!(slot, Slot::Ring | Slot::Amulet | Slot::Belt)
+        && stats.any(|s| s.template == "# to maximum Mana")
+    {
+        Some("isolated_mana")
+    } else if slot.attack_weapon()
+        && stats.any(|s| desirable(slot, s))
+        && item.dps()? <= f64::from(attack_limit(item, slot, r)?)
+        && crate::equipment::consistent_attack(item)
+    {
+        Some("low_dps_single_modifier")
+    } else {
+        None
+    }
+}
+
 fn low_value(item: &Item, gear: &Equipment, t: &Totals, r: &Disposal) -> Option<Decision> {
     use Metric::{ElementalResistance, Life, Mana};
     if gear.slot == Slot::Charm {

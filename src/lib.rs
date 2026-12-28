@@ -39,6 +39,9 @@ pub struct Classification {
     pub base: Option<String>,
     pub action: Action,
     pub rule: &'static str,
+    /// Optional detail for grouping history without parsing human-readable reasons.
+    #[serde(skip)]
+    pub review_category: Option<&'static str>,
     pub reasons: Vec<String>,
     pub stats: Stats,
 }
@@ -86,6 +89,12 @@ pub fn classify_items(
             };
             Classification {
                 id: ulid::Ulid::generate().to_string(),
+                review_category: match &check {
+                    Ok(gear) if decision.rule == "review.unmatched" => {
+                        rules::review_category(item, gear, &rules.disposal)
+                    }
+                    _ => None,
+                },
                 stats: Stats {
                     dps: item.dps(),
                     prefixes: item.count(Kind::Prefix),

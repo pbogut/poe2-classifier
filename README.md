@@ -96,6 +96,22 @@ The source defaults to `user`. Agents should always set `--source ai`. You can s
 
 Each submission appends a timestamped record to private `feedback.jsonl` beside `history.jsonl`. Submit the same ID again to correct it. The log retains every submission, including corrections and retries. Feedback never changes the screening rules.
 
+### Feedback statistics
+
+```sh
+poe2-classifier feedback-stats --since 7d
+```
+
+The report counts each original `REVIEW` ID with feedback once. `--since` uses the classification date and accepts the same rolling windows as `history`. Omit it for all time. For each ID, the last user submission wins. If there are none, the last AI submission wins. Order is the order in the file. Corrections replace the entire verdict, so repeat any optional fields you want to keep.
+
+All percentages use reviewed items with feedback as the denominator. The report separates `uncertain` from unlabelled reviews. `EQUIP`, `KEEP`, `CRAFT` and `SELL` count as valuable independently of the review assessment or price. A sale can also be a justified review.
+
+The ranking uses the item class and original rule, with extra categories saved in history for some `review.unmatched` items. Rares with fewer than four explicit affixes get their own group because that check happens before roll limits. For other items an isolated roll means one explicit affix outside the ordinary weak limits. A hybrid counts once regardless of stat order.
+
+The report groups isolated defence rolls by armour class. It combines jewellery classes for isolated mana and attack weapon classes for low DPS with one strong modifier. That weapon group requires a damage, speed or critical modifier and verified DPS at or below the original limit. The report skips malformed records with a warning and ignores feedback whose history is missing.
+
+See the [character build agent handoff](character-build-agent-handoff.md) for batch integration and correction examples.
+
 ## What gets filtered
 
 These are screening heuristics. They do not measure market value. The classifier checks the base, class, item level, affix counts, modifier eligibility, tiers, actual rolls and implicit effects. A hybrid counts once. It checks for useful combinations on attack weapons, caster gear and defensive equipment, as well as crafting opportunities with a free affix of the appropriate kind.
