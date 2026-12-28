@@ -392,6 +392,26 @@ fn innate_chaos_damage_is_verified_separately_from_physical_damage() {
 }
 
 #[test]
+fn innate_lightning_adds_to_local_rolls_without_reducing_physical_damage() {
+    for (base, physical, high) in [
+        ("Crackling", "6-23", 35),
+        ("Arcing", "13-53", 75),
+        ("Bolting", "23-93", 100),
+    ] {
+        let staff = format!(
+            "Item Class: Quarterstaves\nRarity: Normal\n{base} Quarterstaff\n--------\nPhysical Damage: {physical}\nCritical Hit Chance: 10.00%\nAttacks per Second: 1.35\nItem Level: 80"
+        );
+        assert_eq!(classify(&staff)[0].action, Action::Invalid);
+        let complete = format!("{staff}\nLightning Damage: 1-{high} (lightning)");
+        assert_eq!(classify(&complete)[0].action, Action::Vendor);
+        let with_rune = format!("{complete}\nSockets: S\nAdds 1 to 20 Lightning Damage (rune)");
+        assert_eq!(classify(&with_rune)[0].action, Action::Invalid);
+        let boosted = with_rune.replace(&format!("1-{high} "), &format!("2-{} ", high + 20));
+        assert_eq!(classify(&boosted)[0].action, Action::Salvage);
+    }
+}
+
+#[test]
 fn non_displayed_implicit_effects_still_require_the_right_properties() {
     let trap = r#"Item Class: Traps
 Rarity: Magic

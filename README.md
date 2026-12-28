@@ -126,6 +126,8 @@ The classifier checks the base, class, affix counts, modifier eligibility, tiers
 - A pair of T1 or T2 critical chance and critical damage rolls for attacks, spells, global damage or allies in your presence.
 - 15% cast speed with 30% more spell damage or 60% increased spell damage.
 
+For the exceptional life or resistance crafting rule, magic items need a desirable T1 roll and room to add a useful affix. Rares need another reason for review. The configured crafting base list applies to both.
+
 For boots, the default review rules cover:
 
 - At least 30% movement speed.
@@ -137,6 +139,8 @@ For boots, the default review rules cover:
 Paired and all-elemental resistances count for each listed element. Chaos stays separate. All Attributes contributes to Strength, Dexterity and Intelligence. Attack DPS uses the displayed damage averages and displayed attacks per second once. The parser accepts individual damage lines and combined `Elemental Damage` ranges tagged with `(fire)`, `(cold)` or `(lightning)`. A repeated element is invalid. Before disposal, simple local rolls must also agree with the displayed weapon properties.
 
 When several bases share a name, exactly one variant must match the copied properties, implicit effects and affixes. A missing or ambiguous match produces `INVALID`.
+
+The weapon checks include built-in chaos damage on bows and lightning damage on quarterstaves, even when the copy only shows them in the damage totals. Weapons with full elemental conversion and no physical damage line remain `INVALID`.
 
 Charms earn review for an extra use per refill, at least 205 Guard, or increased duration above `max_charm_duration_percent`. The classifier verifies the effect, trigger, duration, current charges, cost and capacity before checking the profile. A temporary resistance can satisfy a charm profile minimum.
 

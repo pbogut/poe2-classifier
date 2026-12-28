@@ -214,13 +214,16 @@ fn conversion(id: &str) -> Option<(&'static str, u32)> {
     })
 }
 
-// RePoE local_weapon_implicit_hidden_added_{minimum,maximum}_chaos_damage.
-// The weapon retains all of its base physical damage.
-fn innate_chaos(id: &str) -> Option<(u32, u32)> {
+// RePoE local_weapon_implicit_hidden_added_* adds to the display without
+// converting any of the weapon's physical damage.
+fn innate_damage(id: &str) -> Option<(&'static str, (u32, u32))> {
     match id {
-        "BowImplicitBaseChaosDamage1" => Some((7, 19)),
-        "BowImplicitBaseChaosDamage2" => Some((14, 32)),
-        "BowImplicitBaseChaosDamage3" => Some((28, 64)),
+        "BowImplicitBaseChaosDamage1" => Some(("chaos", (7, 19))),
+        "BowImplicitBaseChaosDamage2" => Some(("chaos", (14, 32))),
+        "BowImplicitBaseChaosDamage3" => Some(("chaos", (28, 64))),
+        "QuarterstaffImplicitBaseLightningDamage1" => Some(("lightning", (1, 35))),
+        "QuarterstaffImplicitBaseLightningDamage2" => Some(("lightning", (1, 75))),
+        "QuarterstaffImplicitBaseLightningDamage3" => Some(("lightning", (1, 100))),
         _ => None,
     }
 }
@@ -232,8 +235,8 @@ fn base_damage(base: &Base) -> Option<BTreeMap<String, (u32, u32)>> {
     // Both components are truncated separately before applying local modifiers.
     let mut physical = 100;
     for id in &base.implicits {
-        if let Some(range) = innate_chaos(id) {
-            damage.insert("chaos".into(), range);
+        if let Some((element, range)) = innate_damage(id) {
+            damage.insert(element.into(), range);
             continue;
         }
         let Some((element, percent)) = conversion(id) else {
@@ -662,7 +665,7 @@ fn inspect_base<'a>(
         // The trap effect is zero in RePoE.
         !rules.review_by_value
             || !(id.as_str() == "TrapImplicitAlliesGainLife1"
-                || (conversion(id).is_some() || innate_chaos(id).is_some())
+                || (conversion(id).is_some() || innate_damage(id).is_some())
                     && bundled.modifiers[*id].text.is_none())
     });
     let expected_skill = base
