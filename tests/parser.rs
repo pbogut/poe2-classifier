@@ -119,8 +119,18 @@ fn inline_runes_preserve_rolls_and_never_count_as_affixes() {
     let bad = input.replace("+18%", "+18(1-10)%");
     assert_eq!(classify(&bad)[0].rule, "protected.incomplete");
 
-    let trailing = format!("{bow}\n--------\n\nGain 35 Life per enemy killed (rune)");
-    assert_eq!(classify(&trailing)[0].rule, "protected.rune");
+    for boundary in ["--------\n\n", "", "{ Rune Modifier }\n"] {
+        let trailing = format!("{bow}\n{boundary}Gain 35 Life per enemy killed (rune)");
+        let item = &parse(&trailing)[0];
+        assert_eq!(item.count(Kind::Rune), 1);
+        assert_eq!(item.modifiers[2].stats.len(), 1);
+        assert_eq!(classify(&trailing)[0].rule, "protected.rune");
+    }
+    let empty = bow.replace(
+        "18(17-19)% increased Attack Speed",
+        "+75 to maximum Life (rune)",
+    );
+    assert!(classify(&empty)[0].reasons[0].starts_with("No stats for modifier"));
 }
 
 #[test]
@@ -322,11 +332,11 @@ Used automatically when condition is met. Can only hold charges while in belt. R
         "+25% to Stun",
         "+0% to Fire",
         "+101% to Fire",
+        "+25% to Fire Resistance\n+25% to Cold",
     ] {
-        assert_eq!(
-            classify(&ruby.replace("+25% to Fire", invalid))[0].rule,
-            "protected.incomplete"
-        );
+        let result = &classify(&ruby.replace("+25% to Fire", invalid))[0];
+        assert_eq!(result.rule, "protected.incomplete");
+        assert!(result.reasons[0].starts_with("Invalid or duplicate charm effect"));
     }
     let immunity = include_str!("fixtures/queued.txt")
         .split("\n\n")

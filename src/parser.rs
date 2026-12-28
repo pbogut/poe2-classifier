@@ -202,16 +202,25 @@ impl Item {
                 }
                 continue;
             }
+            // A rune suffix can start a standalone effect even without a divider.
+            let rune = text.strip_suffix(" (rune)");
+            if let Some(previous) = header
+                && rune.is_some()
+                && self.modifiers.last().unwrap().kind != Kind::Rune
+            {
+                self.check_block(previous);
+                header = None;
+            }
             // Keep the first diagnostic but still count later modifier blocks.
             let problem = if header.is_some() {
-                match Stat::parse(text) {
+                match Stat::parse(rune.unwrap_or(text)) {
                     Some(stat) => {
                         self.modifiers.last_mut().unwrap().stats.push(stat);
                         continue;
                     }
                     None => "Invalid modifier roll or range",
                 }
-            } else if let Some(effect) = text.strip_suffix(" (rune)") {
+            } else if let Some(effect) = rune {
                 if let Some(stat) = Stat::parse(effect) {
                     self.modifiers.push(Modifier {
                         kind: Kind::Rune,
@@ -235,6 +244,8 @@ impl Item {
                 }
             } else if self.class == "Charms" && self.charm.read(text).is_some() {
                 continue;
+            } else if self.class == "Charms" && text.ends_with(" Resistance") {
+                "Invalid or duplicate charm effect"
             } else if crate::catalogue::looks_like_stat(text) {
                 "Missing modifier header (recopy with advanced modifier descriptions)"
             } else if self.class == "Charms" {
