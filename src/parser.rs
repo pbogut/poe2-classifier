@@ -2,6 +2,8 @@ use crate::{Kind, Modifier, Stat};
 use std::collections::{BTreeMap, HashSet};
 
 const QUIVER_FOOTER: &str = "Can only be equipped if you are wielding a Bow.";
+const WAYSTONE_FOOTER: &str =
+    "Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.";
 
 #[derive(Debug, Default)]
 pub struct Item {
@@ -12,6 +14,7 @@ pub struct Item {
     pub name: String,
     pub base: Option<String>,
     pub unidentified: bool,
+    pub corrupted: bool,
     pub level: Option<u8>,
     pub quality: Option<u8>,
     pub sockets: Option<usize>,
@@ -64,6 +67,20 @@ impl Item {
             return valid_requirements(value).then_some(());
         }
         let value = value.strip_suffix(" (augmented)").unwrap_or(value);
+        if self.class == "Waystones" {
+            match key {
+                "Monster Level" => return matches!(value.parse::<u8>(), Ok(1..=100)).then_some(()),
+                "Revives Available" => return value.parse::<u8>().ok().map(|_| ()),
+                "Item Rarity"
+                | "Pack Size"
+                | "Monster Rarity"
+                | "Monster Effectiveness"
+                | "Waystone Drop Chance" => {
+                    return value.strip_suffix('%')?.parse::<u16>().ok().map(|_| ());
+                }
+                _ => (),
+            }
+        }
         match key {
             "Item Level" => {
                 self.level = Some(value.parse::<u8>().ok().filter(|n| (1..=100).contains(n))?)
@@ -241,7 +258,9 @@ impl Item {
                     continue;
                 }
                 "Invalid rune roll or range"
-            } else if matches!(self.class.as_str(), "Quivers" | "Quiver") && text == QUIVER_FOOTER {
+            } else if matches!(self.class.as_str(), "Quivers" | "Quiver") && text == QUIVER_FOOTER
+                || self.class == "Waystones" && text == WAYSTONE_FOOTER
+            {
                 continue;
             } else if let Some((key, value)) = text.split_once(": ") {
                 if !seen.insert(key) {
@@ -425,7 +444,18 @@ fn parse_one(raw: &[&str], offset: usize) -> Item {
     } else {
         None
     };
+    // Support gem descriptions are prose, without equipment levels or affixes.
+    if class == "Support Gems" && rarity == "Gem" {
+        return item;
+    }
     let mut body = &lines[end..];
+    if let [rest @ .., divider, last] = body
+        && last.text == "Corrupted"
+        && separator(divider.text)
+    {
+        item.corrupted = true;
+        body = rest;
+    }
     if let Some((last, rest)) = body.split_last()
         && unidentified(last.text)
     {

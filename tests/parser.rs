@@ -227,6 +227,10 @@ Unidentified";
         assert_eq!(result.action, Action::Review);
         assert_eq!(result.rule, "protected.special");
         assert_eq!(result.stats.open_suffixes, None);
+        let corrupted = format!("{input}\n--------\nCorrupted");
+        let result = &classify(&corrupted)[0];
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.base.as_deref(), Some(base));
     }
     for invalid in ["Tier 0", "Tier -1", "Tier ?", "Tier 3.5"] {
         assert_eq!(
@@ -414,8 +418,10 @@ Allies in your Presence deal 7(7-11) to 16(14-20) added Attack Physical Damage"#
     assert_eq!(result.rule, "value.low");
     assert_eq!(result.action, Action::Vendor);
     for property in ["", "Spirit: 101"] {
+        let bad = sceptre.replace("Spirit: 100", property);
+        assert_eq!(classify(&bad)[0].action, Action::Invalid);
         assert_eq!(
-            classify(&sceptre.replace("Spirit: 100", property))[0].action,
+            classify(&format!("{bad}\n--------\nCorrupted"))[0].action,
             Action::Invalid
         );
     }
@@ -425,6 +431,52 @@ Allies in your Presence deal 7(7-11) to 16(14-20) added Attack Physical Damage"#
     }
     let bow = REAL.replace("Item Level: 65", "Spirit: 100\nItem Level: 65");
     assert_eq!(classify(&bow)[0].rule, "protected.incomplete");
+}
+
+#[test]
+fn waystones_and_support_gems_are_kept_out_of_equipment_checks() {
+    let input = r#"Item Class: Waystones
+Rarity: Rare
+Cursed Solitude
+Waystone (Tier 8)
+--------
+Monster Level: 72
+Revives Available: 0 (augmented)
+Item Rarity: +40% (augmented)
+Pack Size: +7% (augmented)
+Monster Rarity: +36% (augmented)
+Monster Effectiveness: +16% (augmented)
+Waystone Drop Chance: +100% (augmented)
+--------
+Item Level: 73
+--------
+{ Suffix Modifier "of Smothering" (Tier: 1) }
+Players have 32(35-30)% less Recovery Rate of Life and Energy Shield
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+--------
+Corrupted
+Item Class: Support Gems
+Rarity: Gem
+Oisín's Oath
+--------
+Support, Lineage
+Category: Mana Leech
+--------
+Support Requirements: +5 Int"#;
+    let items = parse(input);
+    assert_eq!(items[0].issue, None);
+    assert_eq!(items[0].level, Some(73));
+    assert_eq!(items[0].count(Kind::Suffix), 1);
+    assert_eq!(items[1].issue, None);
+    assert_eq!(items[1].name, "Oisín's Oath");
+    for result in classify(input) {
+        assert_eq!(result.action, Action::Review);
+        assert_eq!(result.rule, "protected.class");
+        assert_eq!(result.stats.open_suffixes, None);
+    }
+    let bow = REAL.replace("Item Level: 65", "Monster Level: 72\nItem Level: 65");
+    assert_eq!(classify(&bow)[0].action, Action::Invalid);
 }
 
 #[test]
@@ -527,8 +579,20 @@ fn blank_lines_and_surrounding_text() {
     let parsed = parse(&text);
     assert_eq!(parsed[0].issue, None);
     assert_eq!(parsed[0].modifiers[2].stats.len(), 1);
-    let special = parse(&format!("{bow}\n\n--------\nCorrupted"));
-    assert!(special[0].issue.is_some());
+    let special = format!("{bow}\n\n--------\nCorrupted");
+    let item = &parse(&special)[0];
+    assert_eq!(item.issue, None);
+    assert!(item.corrupted);
+    let result = &classify(&special)[0];
+    assert_eq!(result.action, Action::Review);
+    assert_eq!(result.rule, "protected.special");
+    assert_eq!(result.stats.open_suffixes, None);
+    for bad in [
+        special.replace("Item Level: 65", "Item Level: 0"),
+        format!("{special}\n--------\nCorrupted"),
+    ] {
+        assert_eq!(classify(&bad)[0].action, Action::Invalid);
+    }
     let ring = include_str!("fixtures/queued.txt")
         .trim()
         .split("\n\n")

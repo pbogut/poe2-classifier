@@ -436,6 +436,9 @@ pub fn inspect<'a>(
     if matches!(item.class.as_str(), "Jewel" | "Jewels") {
         return Err(("protected.jewel", "Jewels need individual evaluation"));
     }
+    if item.class == "Support Gems" && item.rarity == "Gem" && item.issue.is_none() {
+        return Err(("protected.class", "Support gem"));
+    }
     if matches!(
         item.class.as_str(),
         "Tablet" | "Tablets" | "Precursor Tablets"
@@ -458,6 +461,9 @@ pub fn inspect<'a>(
     if let Some(issue) = item.issue.as_deref() {
         return Err(("protected.incomplete", issue));
     }
+    if item.class == "Waystones" {
+        return Err(("protected.class", "Waystone"));
+    }
     if item.unidentified {
         return Err(("protected.special", "Unidentified item"));
     }
@@ -467,6 +473,19 @@ pub fn inspect<'a>(
     let level = item
         .level
         .ok_or(("protected.incomplete", "Missing item level"))?;
+    let gear = inspect_bases(item, data, level, rules)?;
+    if item.corrupted {
+        return Err(("protected.special", "Corrupted item"));
+    }
+    Ok(gear)
+}
+
+fn inspect_bases<'a>(
+    item: &'a Item,
+    data: &Catalogue,
+    level: u8,
+    rules: &Disposal,
+) -> Result<Equipment, Protection<'a>> {
     let unknown = ("protected.base", "Unknown or ambiguous base");
     let name = item.base.as_ref().ok_or(unknown)?;
     let rows = data.bases.get(name).ok_or(unknown)?;
