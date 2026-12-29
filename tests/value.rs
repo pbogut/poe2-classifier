@@ -339,6 +339,62 @@ fn weapon_implicits_change_the_expected_damage_and_granted_skill() {
 }
 
 #[test]
+fn traps_require_both_the_implicit_and_the_bases_levelled_skill() {
+    let trap = r#"Item Class: Traps
+Rarity: Magic
+Shocking Amphora Trap
+--------
+Physical Damage: 46-69
+Lightning Damage: 1-145 (lightning)
+Critical Hit Chance: 10.00%
+Attacks per Second: 1.75
+Sockets: S
+Item Level: 73
+--------
+Grants Skill: Shrapnel Trap
+Grants Skill: Level 16 Release Toxins
+--------
+{ Prefix Modifier "Shocking" (Tier: 4) }
+Adds 1(1-8) to 145(117-149) Lightning Damage"#;
+    let result = &classify(trap)[0];
+    assert_eq!(result.rule, "weapon.performance");
+    assert_eq!(result.stats.dps, Some(228.375));
+    for bad in [
+        trap.replace("Grants Skill: Shrapnel Trap\n", ""),
+        trap.replace("Grants Skill: Level 16 Release Toxins\n", ""),
+        trap.replace("Release Toxins", "Conduit"),
+        trap.replace("Level 16", "Level 21"),
+        trap.replace("Level 16 Release Toxins", "Shrapnel Trap"),
+        trap.replace(
+            "Release Toxins",
+            "Release Toxins\nGrants Skill: Level 16 Release Toxins",
+        ),
+        trap.replace("46-69", "46-70"),
+    ] {
+        assert_eq!(classify(&bad)[0].action, Action::Invalid, "{bad}");
+    }
+    let plain = "Item Class: Traps\nRarity: Normal\nBasket Trap\n--------\nPhysical Damage: 6-9\nCritical Hit Chance: 10.00%\nAttacks per Second: 1.80\nItem Level: 73\nGrants Skill: Shrapnel Trap";
+    assert_eq!(classify(plain)[0].action, Action::Vendor);
+    let extra = format!("{plain}\nGrants Skill: Level 16 Release Toxins");
+    assert_eq!(classify(&extra)[0].action, Action::Invalid);
+}
+
+#[test]
+fn sceptres_accept_the_copied_skeletal_warrior_name() {
+    let text = "Item Class: Sceptres\nRarity: Normal\nRattling Sceptre\n--------\nSpirit: 100\nItem Level: 73\nGrants Skill: Level 15 Skeletal Warrior Minion";
+    assert_eq!(classify(text)[0].action, Action::Vendor);
+    for bad in [
+        text.replace("Rattling", "Wrath"),
+        text.replace("Skeletal Warrior", "Skeletal Archer"),
+        text.replace("Level 15", "Level 21"),
+        text.replace("Spirit: 100", "Spirit: 101"),
+        format!("{text}\nGrants Skill: Level 15 Skeletal Warrior Minion"),
+    ] {
+        assert_eq!(classify(&bad)[0].action, Action::Invalid);
+    }
+}
+
+#[test]
 fn all_attributes_contributes_to_individual_profile_minimums() {
     let amulet = "Item Class: Amulets\nRarity: Magic\nStellar Amulet of the Phantom\n--------\nItem Level: 80\n{ Implicit Modifier }\n+7(5-7) to all Attributes\n{ Suffix Modifier \"of the Phantom\" (Tier: 1) }\n+33(31-33) to Dexterity";
     let profile = Profile::parse(

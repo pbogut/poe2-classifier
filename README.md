@@ -140,7 +140,7 @@ Paired and all-elemental resistances count for each listed element. Chaos stays 
 
 When several bases share a name, exactly one variant must match the copied properties, implicit effects and affixes. A missing or ambiguous match produces `INVALID`.
 
-The weapon checks include built-in chaos damage on bows and lightning damage on quarterstaves, even when the copy only shows them in the damage totals. Weapons with full elemental conversion and no physical damage line remain `INVALID`.
+The weapon checks include built-in chaos damage on bows and lightning damage on quarterstaves, even when the copy only shows them in the damage totals. Weapons with full elemental conversion and no physical damage line remain `INVALID`. Traps that grant a levelled skill need both `Shrapnel Trap` and the matching second skill. Sceptres accept the copied `Skeletal Warrior Minion` name for the catalogue's `Skeletal Warrior`.
 
 Charms earn review for an extra use per refill, at least 205 Guard, or increased duration above `max_charm_duration_percent`. The classifier verifies the effect, trigger, duration, current charges, cost and capacity before checking the profile. A temporary resistance can satisfy a charm profile minimum.
 

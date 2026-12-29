@@ -189,6 +189,21 @@ fn implicit_skill(id: &str, by_value: bool) -> Option<&'static str> {
     }
 }
 
+fn matches_levelled_skill(grant: Option<&str>, base: &Base) -> bool {
+    let Some((level, name)) = grant
+        .and_then(|s| s.strip_prefix("Level "))
+        .and_then(|s| s.split_once(' '))
+    else {
+        return false;
+    };
+    // RePoE's skill link omits the final word shown on sceptres.
+    let name = match (base.item_class.as_str(), name) {
+        ("Sceptre", "Skeletal Warrior Minion") => "Skeletal Warrior",
+        _ => name,
+    };
+    matches!(level.parse::<u8>(), Ok(1..=20)) && base.skill.as_deref() == Some(name)
+}
+
 const DIRK: &str = "DaggerImplicitLightningDamageAndElectricImpales1";
 
 // RePoE local_weapon_implicit_hidden_%_base_damage_is_* (2026-12-28).
@@ -659,8 +674,15 @@ fn inspect_base<'a>(
     }
     if slot.attack_weapon() {
         let special = ("protected.implicit", "Special weapon base or implicit");
-        if base.skill.is_some() || !base.tags.iter().any(|t| t == "weapon") {
+        if !base.tags.iter().any(|t| t == "weapon") {
             return Err(special);
+        }
+        if (base.skill.is_some() || item.additional_skill.is_some())
+            && !(rules.review_by_value
+                && slot == Slot::Trap
+                && matches_levelled_skill(item.additional_skill.as_deref(), base))
+        {
+            return Err(("protected.skills", "Missing or unexpected additional skill"));
         }
         for id in &base.implicits {
             if rules.review_by_value {
@@ -911,13 +933,7 @@ fn inspect_base<'a>(
                 "Granted skill conflicts with the base's skill tags",
             ));
         }
-        let skill = item
-            .granted_skill
-            .as_deref()
-            .and_then(|s| s.strip_prefix("Level "))
-            .and_then(|s| s.split_once(' '));
-        if !matches!(skill, Some((level, name)) if matches!(level.parse::<u8>(), Ok(1..=20)) && base.skill.as_deref() == Some(name))
-        {
+        if !matches_levelled_skill(item.granted_skill.as_deref(), base) {
             return Err(("protected.skills", "Cannot verify the granted skill"));
         }
         if base.item_class == "Sceptre" {

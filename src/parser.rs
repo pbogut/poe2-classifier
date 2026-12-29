@@ -26,6 +26,7 @@ pub struct Item {
     pub block_chance: Option<u8>,
     pub spirit: Option<u32>,
     pub granted_skill: Option<String>,
+    pub additional_skill: Option<String>,
     pub defences: BTreeMap<String, u32>,
     pub modifiers: Vec<Modifier>,
     pub issue: Option<String>,
@@ -176,7 +177,11 @@ impl Item {
                 if name == "Level" || !name.starts_with(char::is_alphabetic) {
                     return None;
                 }
-                self.granted_skill = Some(value.to_owned());
+                if self.granted_skill.is_none() {
+                    self.granted_skill = Some(value.to_owned());
+                } else {
+                    self.additional_skill = Some(value.to_owned());
+                }
             }
             "Armour" | "Evasion Rating" | "Energy Shield" => {
                 self.defences.insert(key.to_owned(), value.parse().ok()?);
@@ -263,7 +268,12 @@ impl Item {
             {
                 continue;
             } else if let Some((key, value)) = text.split_once(": ") {
-                if !seen.insert(key) {
+                let second_grant = key == "Grants Skill"
+                    && matches!(self.class.as_str(), "Traps" | "TrapTool")
+                    && self.granted_skill.as_deref() == Some("Shrapnel Trap")
+                    && self.additional_skill.is_none()
+                    && value.starts_with("Level ");
+                if !seen.insert(key) && !second_grant {
                     "Duplicate item property"
                 } else if self.property(key, value).is_none() {
                     "Invalid or unsupported item property"
