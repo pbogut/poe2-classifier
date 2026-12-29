@@ -102,8 +102,13 @@ impl Totals {
     fn from_item(item: &Item, gear: &Equipment, by_value: bool) -> Self {
         use Metric::*;
         let mut totals = Self::default();
-        if let Some((key, value)) = gear.charm.as_ref().and_then(|c| c.resistance) {
-            totals.0.insert(key, f64::from(value));
+        if let Some(charm) = &gear.charm {
+            totals
+                .0
+                .insert(CharmDurationPercent, f64::from(charm.duration_percent));
+            if let Some((key, value)) = charm.resistance {
+                totals.0.insert(key, f64::from(value));
+            }
         }
         for stat in item.modifiers.iter().flat_map(|m| &m.stats) {
             let Some(roll) = stat.rolls.first() else {
@@ -152,7 +157,9 @@ impl Totals {
                 "#% more Spell Damage" => MoreSpellDamage,
                 "#% increased Cast Speed" => CastSpeed,
                 "#% increased Physical Damage" => PhysicalPercent,
-                "#% increased Duration" if item.class == "Charms" => CharmDurationPercent,
+                "#% increased Duration" if !by_value && item.class == "Charms" => {
+                    CharmDurationPercent
+                }
                 _ => continue,
             };
             *totals.0.entry(key).or_default() += roll.value;

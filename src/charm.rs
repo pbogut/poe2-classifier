@@ -112,7 +112,7 @@ impl Display {
         };
         if self.effect.as_deref()? != expected
             || !(item.rarity == "Magic" || by_value && item.rarity == "Normal")
-            || item.quality.is_some()
+            || item.quality.is_some_and(|q| !by_value || q == 0)
             || item.sockets.is_some()
         {
             return None;
@@ -122,7 +122,7 @@ impl Display {
         if self.current? > capacity || cost == 0 || cost > capacity {
             return None;
         }
-        let mut duration = 100;
+        let mut duration = 100 + u32::from(item.quality.unwrap_or(0));
         let mut cost_percent = 100;
         let mut capacity_percent = 100;
         let mut suffix = None;
@@ -157,8 +157,10 @@ impl Display {
                 suffix = Some(tier);
             }
         }
-        // The game truncates duration to tenths of a second and charges to whole units.
-        let seconds = f64::from(base.duration? * duration / 100) / 10.;
+        // Quality charms display the nearest tenth (4s at 7% shows 4.30).
+        // Keep truncation for copies without quality and for charge counts.
+        let rounding = if item.quality.is_some() { 50 } else { 0 };
+        let seconds = f64::from((base.duration? * duration + rounding) / 100) / 10.;
         if self.seconds? != seconds
             || base.charges_per_use? * cost_percent / 100 != cost
             || base.charges_max? * capacity_percent / 100 != capacity

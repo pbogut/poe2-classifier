@@ -127,10 +127,10 @@ pub struct DefenceBonuses {
 // Verify every displayed defence and keep the largest bonus of each kind
 // across ratings. Hybrid modifiers affect both ratings.
 pub fn defence_bonuses(item: &Item) -> Option<DefenceBonuses> {
-    defences_on_base(item, Catalogue::bundled().base(item)?)
+    defences_on_base(item, Catalogue::bundled().base(item)?, false)
 }
 
-fn defences_on_base(item: &Item, base: &Base) -> Option<DefenceBonuses> {
+fn defences_on_base(item: &Item, base: &Base, by_value: bool) -> Option<DefenceBonuses> {
     if item.defences.is_empty() {
         return None;
     }
@@ -158,10 +158,15 @@ fn defences_on_base(item: &Item, base: &Base) -> Option<DefenceBonuses> {
                 percent += stat.rolls[0].value as u64;
             }
         }
-        // Apply both percentages before rounding half up, even on exact ties.
-        let rating =
-            |base: u32| ((u64::from(base) + added) * (100 + percent) * quality + 5000) / 10000;
-        if !(rating(range.min)..=rating(range.max)).contains(&u64::from(actual)) {
+        // Compare in ten-thousandths. Copies can round exact halves either
+        // way, but the legacy rules require the higher integer on a tie.
+        let rating = |base: u32| (u64::from(base) + added) * (100 + percent) * quality;
+        let shown = u64::from(actual) * 10_000;
+        let min = rating(range.min);
+        if shown + 5_000 < min
+            || !by_value && shown + 5_000 == min
+            || shown > rating(range.max) + 5_000
+        {
             return None;
         }
         bonuses.flat = bonuses.flat.max(added);
@@ -907,7 +912,7 @@ fn inspect_base<'a>(
         || rules.review_by_value && (slot.armour() || slot == Slot::Focus)
     {
         Some(
-            defences_on_base(item, base)
+            defences_on_base(item, base, rules.review_by_value)
                 .ok_or((
                     "protected.properties",
                     "Missing or inconsistent displayed defences",

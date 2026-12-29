@@ -36,6 +36,39 @@ fn complementary_attack_rolls_use_actual_damage() {
 }
 
 #[test]
+fn only_exact_defence_ties_can_round_either_way() {
+    let gloves = r#"Item Class: Gloves
+Rarity: Rare
+Beast Knuckle
+Grim Gloves
+--------
+Energy Shield: 58 (augmented)
+Item Level: 74
+{ Prefix Modifier "Smoking" (Tier: 7) }
+Adds 8(6-8) to 12(10-13) Fire damage to Attacks
+{ Prefix Modifier "Chalybeous" (Tier: 1) }
++121(105-124) to maximum Mana
+{ Prefix Modifier "Bishop's" (Tier: 3) }
+30(27-32)% increased Energy Shield
++26(26-32) to maximum Life
+{ Suffix Modifier "of Enveloping" (Tier: 5) }
+Gain 13(10-14) Mana per enemy killed"#;
+    for (bonus, allowed) in [(29, 58..=58), (30, 58..=59), (31, 59..=59)] {
+        for rating in 57..=60 {
+            let text = gloves
+                .replace("30(27", &format!("{bonus}(27"))
+                .replace("Shield: 58", &format!("Shield: {rating}"));
+            let expected = if allowed.contains(&rating) {
+                Action::Disenchant
+            } else {
+                Action::Invalid
+            };
+            assert_eq!(classify(&text)[0].action, expected, "{bonus}%: {rating}");
+        }
+    }
+}
+
+#[test]
 fn special_implicit_and_explicit_charm_protection() {
     let ring = "Item Class: Rings\nRarity: Normal\nUnset Ring\n--------\nItem Level: 70\n{ Implicit Modifier }\nGrants 1 additional Skill Slot";
     assert_eq!(classify(ring)[0].action, Action::Vendor);
@@ -102,6 +135,42 @@ Used when you are affected by a Slow
     ] {
         assert_eq!(check(&bad)[0].action, Action::Invalid);
     }
+}
+
+#[test]
+fn charm_quality_counts_towards_displayed_and_profile_duration() {
+    let charm = "Item Class: Charms
+Rarity: Normal
+Superior Sapphire Charm
+--------
+Quality: +7% (augmented)
+Lasts 4.30 (augmented) Seconds
+Consumes 20 of 40 Charges on use
+Currently has 0 Charges
++25% to Cold Resistance
+Item Level: 72
+{ Implicit Modifier }
+Used when you take Cold damage from a Hit";
+    assert_eq!(classify(charm)[0].action, Action::Salvage);
+    let profile =
+        Profile::parse("[[review]]\nslot='charm'\nminimum={charm_duration_percent=7}").unwrap();
+    let check =
+        |text: &str| classify_using(text, Catalogue::bundled(), &Rules::default(), &profile);
+    assert_eq!(check(charm)[0].rule, "profile.match");
+    for bad in [
+        charm.replace("4.30", "4.20"),
+        charm.replace("4.30", "4.40"),
+        charm.replace("20 of 40", "21 of 40"),
+        charm.replace("Cold Resistance", "Fire Resistance"),
+    ] {
+        assert_eq!(check(&bad)[0].action, Action::Invalid);
+    }
+    let magic = include_str!("fixtures/queued.txt")
+        .split("\n\n")
+        .next()
+        .unwrap()
+        .replace("Lasts 3.90", "Quality: +5%\nLasts 4.10");
+    assert_eq!(classify(&magic)[0].rule, "charm.performance");
 }
 
 #[test]
