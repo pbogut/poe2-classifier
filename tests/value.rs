@@ -159,6 +159,81 @@ Item Level: 72
 }
 
 #[test]
+fn attack_rate_uses_the_adjusted_whole_millisecond_interval() {
+    let talisman = r#"Item Class: Talismans
+Rarity: Rare
+Storm Spirit
+Ashbark Talisman
+--------
+Physical Damage: 79-153 (augmented)
+Elemental Damage: 22-45 (fire), 1-24 (lightning)
+Critical Hit Chance: 8.00%
+Attacks per Second: 1.35 (augmented)
+Item Level: 72
+{ Implicit Modifier }
+56(50-80)% increased Flammability Magnitude
+{ Prefix Modifier "Consistent" (Tier: 5) }
++132(124-167) to Accuracy Rating
+{ Prefix Modifier "Razor-sharp" (Tier: 3) }
+Adds 28(21-32) to 46(36-54) Physical Damage
+{ Prefix Modifier "Buzzing" (Tier: 9) }
+Adds 1(1-2) to 24(17-25) Lightning Damage
+{ Suffix Modifier "of the Skilled" (Tier: 2) }
+30% reduced Attribute Requirements
+{ Suffix Modifier "of the Locust" (Tier: 4) }
+Leeches 6.73(6-6.9)% of Physical Damage as Life
+{ Suffix Modifier "of Mastery" (Tier: 6) }
+12(11-13)% increased Attack Speed"#;
+    let result = &classify(talisman)[0];
+    assert_eq!(result.action, Action::Disenchant);
+    assert_eq!(result.stats.dps, Some(218.70));
+    for speed in ["1.34", "1.36"] {
+        assert_eq!(
+            classify(&talisman.replace("1.35", speed))[0].action,
+            Action::Invalid
+        );
+    }
+}
+
+#[test]
+fn critical_chance_rounds_half_hundredths_to_even() {
+    let bow = r#"Item Class: Bows
+Rarity: Rare
+Empyrean Rain
+Greatbow
+--------
+Physical Damage: 33-68
+Elemental Damage: 22-34 (fire), 1-3 (cold)
+Critical Hit Chance: 7.34% (augmented)
+Attacks per Second: 1.10
+Item Level: 74
+{ Implicit Modifier }
++20% to Maximum Quality
+50% reduced Projectile Range
+{ Prefix Modifier "Frosted" (Tier: 10) }
+Adds 1(1-2) to 3(3-4) Cold Damage
+{ Prefix Modifier "Flaming" (Tier: 6) }
+Adds 22(20-24) to 34(32-37) Fire Damage
+{ Suffix Modifier "of the Panther" (Tier: 4) }
++24(21-24) to Dexterity
+{ Suffix Modifier "of Menace" (Tier: 6) }
+13(10-16)% increased Critical Hit Chance"#;
+    let result = &classify(bow)[0];
+    assert_eq!(result.action, Action::Disenchant);
+    assert_eq!(result.stats.dps, Some(88.55));
+    for crit in ["7.33", "7.35"] {
+        assert_eq!(
+            classify(&bow.replace("7.34", crit))[0].action,
+            Action::Invalid
+        );
+    }
+    let other_tie = bow
+        .replace("13(10-16)", "11(10-16)")
+        .replace("7.34", "7.22");
+    assert_eq!(classify(&other_tie)[0].action, Action::Disenchant);
+}
+
+#[test]
 fn attack_runes_must_match_damage_and_exact_ties_can_round_down() {
     let bow = r#"Item Class: Bows
 Rarity: Magic

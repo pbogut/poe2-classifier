@@ -350,10 +350,20 @@ fn verify_attack(item: &Item, base: &Base, by_value: bool) -> bool {
     };
     let range = damage.get_mut("physical").unwrap();
     *range = (scale(range.0, lo), scale(range.1, hi));
+    let crit_hundredths = f64::from(crit) * critical / 100.;
+    let (aps_hundredths, crit_hundredths) = if by_value {
+        // The display uses the adjusted interval in whole milliseconds:
+        // 833 ms at +12% becomes 743 ms, or 1.35 attacks per second.
+        let attack_ms = (f64::from(ms) * 100. / speed).floor();
+        (100_000. / attack_ms, crit_hundredths.round_ties_even())
+    } else {
+        // Preserve the original direct rate and half-up rounding for legacy rules.
+        (1000. * speed / f64::from(ms), crit_hundredths.round())
+    };
     item.damage == damage
         && consistent_reload(item, base, speed, by_value)
-        && item.critical_chance == Some((f64::from(crit) * critical / 100.).round() / 100.)
-        && item.aps_hundredths == Some((1000. * speed / f64::from(ms)).round() as u32)
+        && item.critical_chance == Some(crit_hundredths / 100.)
+        && item.aps_hundredths == Some(aps_hundredths.round() as u32)
 }
 
 // Common fixed effects from PoB2 Data/ModRunes.lua, revision 3d6df1a6.
